@@ -1,0 +1,97 @@
+"""SQLite persistence shared by the BugWise pipeline and HTTP API."""
+
+from __future__ import annotations
+
+import os
+import sqlite3
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+
+
+def _resolve_db_path(path: str | Path) -> Path:
+    target = Path(path).expanduser()
+    if not target.is_absolute():
+        target = PROJECT_ROOT / target
+    return target.resolve()
+
+
+DB_PATH = _resolve_db_path(os.getenv("BUGWISE_DB", "data/bugwise.db"))
+
+SCHEMA = """
+PRAGMA foreign_keys = ON;
+CREATE TABLE IF NOT EXISTS bugs (
+  bug_id INTEGER PRIMARY KEY, product TEXT, component TEXT, severity TEXT,
+  priority TEXT, title TEXT, description TEXT, created_at TEXT,
+  resolved_at TEXT NULL, status TEXT, resolution TEXT NULL, assignee TEXT NULL,
+  dupe_of INTEGER NULL
+);
+CREATE TABLE IF NOT EXISTS developers (
+  developer_id TEXT PRIMARY KEY, name TEXT NOT NULL, email TEXT NULL
+);
+CREATE TABLE IF NOT EXISTS developer_component_stats (
+  developer_id TEXT NOT NULL, product TEXT NOT NULL, component TEXT NOT NULL,
+  resolved_count INTEGER NOT NULL, last_activity_at TEXT,
+  PRIMARY KEY (developer_id, product, component)
+);
+CREATE TABLE IF NOT EXISTS workload (
+  developer_id TEXT PRIMARY KEY, open_bug_count INTEGER NULL
+);
+CREATE TABLE IF NOT EXISTS recommendations (
+  rec_id INTEGER PRIMARY KEY AUTOINCREMENT, created_at TEXT NOT NULL,
+  bug_id INTEGER NULL, product TEXT, component TEXT, title TEXT, description TEXT,
+  rank INTEGER NOT NULL, developer_id TEXT NOT NULL, final_score REAL NOT NULL,
+  confidence REAL NOT NULL, status TEXT NOT NULL, explanation_json TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS feedback (
+  feedback_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  recommendation_id INTEGER NOT NULL REFERENCES recommendations(rec_id) ON DELETE CASCADE,
+  developer_id TEXT NOT NULL,
+  action TEXT NOT NULL CHECK(action IN ('accepted', 'rejected')),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_users (
+  user_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  email TEXT NOT NULL UNIQUE,
+  password_hash TEXT NOT NULL,
+  is_verified INTEGER NOT NULL DEFAULT 0 CHECK(is_verified IN (0, 1)),
+  is_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_admin IN (0, 1)),
+  created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS auth_otp_challenges (
+  email TEXT NOT NULL,
+  purpose TEXT NOT NULL CHECK(purpose IN ('email_verification', 'password_reset')),
+  otp_hash TEXT NOT NULL,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  attempts INTEGER NOT NULL DEFAULT 0,
+  last_sent_at INTEGER NOT NULL,
+  PRIMARY KEY (email, purpose)
+);
+CREATE TABLE IF NOT EXISTS auth_otp_rate_limits (
+  purpose TEXT NOT NULL CHECK(purpose IN ('email_verification', 'password_reset')),
+  client_ip TEXT NOT NULL,
+  window_started_at INTEGER NOT NULL,
+  request_count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (purpose, client_ip)
+);
+CREATE INDEX IF NOT EXISTS idx_bugs_created ON bugs(created_at);
+CREATE INDEX IF NOT EXISTS idx_bugs_assignee ON bugs(assignee);
+CREATE INDEX IF NOT EXISTS idx_recs_bug ON recommendations(bug_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_feedback_recommendation ON feedback(recommendation_id, created_at);
+"""
+
+
+def connect(path: str | Path | None = None) -> sqlite3.Connection:
+    target = Path(path) if path else DB_PATH
+    target.parent.mkdir(parents=True, exist_ok=True)
+    connection = sqlite3.connect(target)
+    connection.row_factory = sqlite3.Row
+    connection.execute("PRAGMA foreign_keys = ON")
+    return connection
+
+
+def init_db(path: str | Path | None = None) -> None:
+    with connect(path) as connection:
+        connection.executescript(SCHEMA)

@@ -1,0 +1,192 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <meta name="theme-color" content="#14213D"/>
+    <meta name="description" content="Sign in to DevMatch AI"/>
+    <link rel="icon" type="image/svg+xml" href="/devmatch-ai-mark.svg"/>
+    <link rel="stylesheet" href="/login.css"/>
+    <title>Sign in | DevMatch AI</title>
+  </head>
+  <body>
+    <main class="login-page">
+      <section class="login-card" aria-label="DevMatch AI authentication">
+        <div class="login-showcase">
+          <div class="login-brand">
+            <img src="/devmatch-ai-mark.svg" alt="" width="42" height="42"/>
+            <span>DevMatch AI</span>
+          </div>
+          <svg class="login-network" viewBox="0 0 360 220" fill="none" aria-hidden="true">
+            <path d="M38 152C92 92 132 168 178 112C224 56 278 86 322 34" stroke="currentColor" stroke-width="1.5" stroke-dasharray="5 7"/>
+            <path d="M46 48C112 96 156 56 210 128C264 200 304 154 332 178" stroke="currentColor" stroke-width="1" opacity=".5"/>
+            <g fill="#14213D" stroke="currentColor" stroke-width="2">
+              <circle cx="38" cy="152" r="9"/><circle cx="178" cy="112" r="11"/><circle cx="322" cy="34" r="8"/>
+              <circle cx="46" cy="48" r="7"/><circle cx="210" cy="128" r="8"/><circle cx="332" cy="178" r="6"/>
+            </g>
+          </svg>
+          <div class="showcase-content">
+            <h1>Match every bug to the right developer.</h1>
+            <p>Ranked recommendations, each with the evidence behind it.</p>
+          </div>
+        </div>
+        <div class="login-form-panel">
+          <div id="auth-feedback" class="login-alert" role="alert" aria-live="polite">{{AUTH_NOTICE}}{{LOGIN_ERROR}}</div>
+
+          <section class="auth-screen" data-screen="login" aria-labelledby="login-heading">
+            <h2 id="login-heading">Welcome back</h2>
+            <p class="login-context">Sign in to your DevMatch AI workspace.</p>
+            <form id="login-form" class="login-form" action="/login" method="post">
+              <input type="hidden" name="next" value="{{NEXT_PATH}}"/>
+              <div class="login-field">
+                <label for="login-email">Email address</label>
+                <input id="login-email" name="email" type="email" autocomplete="username" placeholder="you@company.com" required autofocus/>
+              </div>
+              <div class="login-field">
+                <label for="login-password">Password</label>
+                <div class="password-input-wrap">
+                  <input id="login-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required/>
+                  <button class="password-toggle" type="button" data-password-toggle aria-label="Show password" aria-controls="login-password" aria-pressed="false" title="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                      <path class="password-eye-slash" d="m4 4 16 16"/>
+                    </svg>
+                  </button>
+                </div>
+                <button class="text-link forgot-link" type="button" data-screen-link="forgot">Forgot password?</button>
+              </div>
+              <button class="login-submit" type="submit">Sign in</button>
+            </form>
+            <div class="auth-divider"><span>or</span></div>
+            <a class="google-signin" href="/auth/google/login" aria-label="Continue with Google">
+              <svg class="google-mark" viewBox="0 0 48 48" aria-hidden="true">
+                <path fill="#4285F4" d="M43.6 24.5c0-1.4-.1-2.8-.4-4.1H24v7.8h11a9.4 9.4 0 0 1-4.1 6.2v5.1h6.6c3.9-3.6 6.1-8.8 6.1-15Z"/>
+                <path fill="#34A853" d="M24 44c5.5 0 10.1-1.8 13.5-4.8l-6.6-5.1c-1.8 1.2-4 1.9-6.9 1.9-5.3 0-9.8-3.6-11.4-8.5H5.8v5.3A20 20 0 0 0 24 44Z"/>
+                <path fill="#FBBC05" d="M12.6 27.5a12 12 0 0 1 0-7v-5.3H5.8a20 20 0 0 0 0 17.6l6.8-5.3Z"/>
+                <path fill="#EA4335" d="M24 12c3 0 5.7 1 7.8 3.1l5.8-5.8C34.1 6 29.5 4 24 4A20 20 0 0 0 5.8 15.2l6.8 5.3C14.2 15.6 18.7 12 24 12Z"/>
+              </svg>
+              <span>Continue with Google</span>
+            </a>
+            <p class="auth-switch">New to DevMatch AI? <button class="text-link" type="button" data-screen-link="register">Create account</button></p>
+          </section>
+
+          <section class="auth-screen" data-screen="register" aria-labelledby="register-heading" hidden>
+            <button class="back-link" type="button" data-screen-link="login">← Back to sign in</button>
+            <h2 id="register-heading">Create your account</h2>
+            <p class="login-context">Verify your email to activate your workspace account.</p>
+            <form id="register-form" class="login-form">
+              <div class="login-field">
+                <label for="register-name">Full name</label>
+                <input id="register-name" name="name" type="text" autocomplete="name" placeholder="Your name" maxlength="120" required/>
+              </div>
+              <div class="login-field">
+                <label for="register-email">Email address</label>
+                <input id="register-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required/>
+              </div>
+              <div class="login-field">
+                <label for="register-password">Password</label>
+                <div class="password-input-wrap">
+                  <input id="register-password" name="password" type="password" autocomplete="new-password" placeholder="Create a strong password" required/>
+                  <button class="password-toggle" type="button" data-password-toggle aria-label="Show password" aria-controls="register-password" aria-pressed="false" title="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                      <path class="password-eye-slash" d="m4 4 16 16"/>
+                    </svg>
+                  </button>
+                </div>
+                <small class="password-guidance">At least 12 characters with 3 of: lowercase, uppercase, number, symbol.</small>
+              </div>
+              <div class="login-field">
+                <label for="register-confirm">Confirm password</label>
+                <div class="password-input-wrap">
+                  <input id="register-confirm" name="confirm_password" type="password" autocomplete="new-password" placeholder="Enter the password again" required/>
+                  <button class="password-toggle" type="button" data-password-toggle aria-label="Show password" aria-controls="register-confirm" aria-pressed="false" title="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                      <path class="password-eye-slash" d="m4 4 16 16"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <button class="login-submit" type="submit">Continue with email verification</button>
+            </form>
+          </section>
+
+          <section class="auth-screen" data-screen="forgot" aria-labelledby="forgot-heading" hidden>
+            <button class="back-link" type="button" data-screen-link="login">← Back to sign in</button>
+            <h2 id="forgot-heading">Reset your password</h2>
+            <p class="login-context">Enter your account email. If it can be recovered, we’ll send a verification code.</p>
+            <form id="forgot-form" class="login-form">
+              <div class="login-field">
+                <label for="forgot-email">Email address</label>
+                <input id="forgot-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required/>
+              </div>
+              <button class="login-submit" type="submit">Send verification code</button>
+            </form>
+          </section>
+
+          <section class="auth-screen" data-screen="otp" aria-labelledby="otp-heading" hidden>
+            <button class="back-link" type="button" data-screen-link="otp-back">← Back</button>
+            <h2 id="otp-heading">Check your email</h2>
+            <p id="otp-instructions" class="login-context"></p>
+            <p class="otp-address">Verification code for <strong id="otp-destination"></strong></p>
+            <form id="otp-form" class="login-form">
+              <div class="login-field">
+                <label for="otp-code">6-digit verification code</label>
+                <input id="otp-code" name="otp" class="otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="otp-help" required/>
+                <small id="otp-help" class="password-guidance">Codes expire after 8 minutes. Check your spam folder if needed.</small>
+              </div>
+              <p class="otp-countdown" id="otp-countdown" aria-live="polite"></p>
+              <div class="otp-actions">
+                <button class="text-link" type="button" id="resend-otp" disabled>Resend code</button>
+                <button class="login-submit" id="verify-otp-button" type="submit">Verify code</button>
+              </div>
+            </form>
+          </section>
+
+          <section class="auth-screen" data-screen="reset" aria-labelledby="reset-heading" hidden>
+            <button class="back-link" type="button" data-screen-link="otp">← Back to code</button>
+            <h2 id="reset-heading">Create a new password</h2>
+            <p class="login-context">Choose a strong password for your account.</p>
+            <form id="reset-form" class="login-form">
+              <div class="login-field">
+                <label for="reset-password">New password</label>
+                <div class="password-input-wrap">
+                  <input id="reset-password" name="password" type="password" autocomplete="new-password" placeholder="At least 12 characters" required/>
+                  <button class="password-toggle" type="button" data-password-toggle aria-label="Show password" aria-controls="reset-password" aria-pressed="false" title="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                      <path class="password-eye-slash" d="m4 4 16 16"/>
+                    </svg>
+                  </button>
+                </div>
+                <small class="password-guidance">At least 12 characters with 3 of: lowercase, uppercase, number, symbol.</small>
+              </div>
+              <div class="login-field">
+                <label for="reset-confirm">Confirm new password</label>
+                <div class="password-input-wrap">
+                  <input id="reset-confirm" name="confirm_password" type="password" autocomplete="new-password" placeholder="Enter the password again" required/>
+                  <button class="password-toggle" type="button" data-password-toggle aria-label="Show password" aria-controls="reset-confirm" aria-pressed="false" title="Show password">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/>
+                      <path class="password-eye-slash" d="m4 4 16 16"/>
+                    </svg>
+                  </button>
+                </div>
+              </div>
+              <button class="login-submit" type="submit">Save new password</button>
+            </form>
+          </section>
+
+          <section class="auth-screen auth-success" data-screen="success" aria-labelledby="success-heading" hidden>
+            <div class="success-mark" aria-hidden="true">✓</div>
+            <h2 id="success-heading">You're all set</h2>
+            <p id="success-message" class="login-context"></p>
+            <button class="login-submit" type="button" data-screen-link="login">Return to sign in</button>
+          </section>
+        </div>
+      </section>
+    </main>
+    <script src="/login.js" defer></script>
+  </body>
+</html>

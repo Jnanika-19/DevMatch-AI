@@ -1,0 +1,29 @@
+ranking:
+  # Baseline legacy ranker. These are initial configurable weights, not tuned values.
+  weights:
+    expertise: 0.40
+    similar_bug: 0.20
+    recency: 0.20
+    workload: 0.20
+  hybrid_weights:
+    semantic_similarity: 0.50
+    expertise: 0.25
+    recency: 0.15
+    workload: 0.10
+  semantic_min_history: 2
+  recency_half_life_days: 180.0
+  recency_missing_score: 0.1
+  workload_capacity: 10.0
+  workload_unknown_score: 0.8
+  cold_start_history_threshold: 3
+  confidence_recommended: 0.6
+  confidence_low: 0.3
+
+duplicate_detection:
+  cosine_threshold: 0.5
+  top_k: 3
+
+auth:
+  session_cookie_name: devmatch_session
+  session_lifetime_hours: 8
+  login_account_email: admin@example.com

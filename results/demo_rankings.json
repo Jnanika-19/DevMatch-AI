@@ -1,0 +1,2521 @@
+{
+  "dataset_label": "SYNTHETIC",
+  "note": "Synthetic pipeline demonstration; not real Eclipse model performance.",
+  "recommendation_outputs": [
+    {
+      "bug": {
+        "product": "platform",
+        "component": "ui",
+        "severity": "major",
+        "priority": "p1",
+        "title": "Toolbar state is lost after switching workspaces",
+        "description": "The UI toolbar state resets after switching workspaces and restarting."
+      },
+      "recommendations": [
+        {
+          "developer_id": "drew.wilson@synthetic.example",
+          "final_score": 0.22693951325651598,
+          "confidence": 0.14746031746031746,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.21824420634920633,
+            "similar_bug": 0.3830809067975056,
+            "recency": 0.21308743046013093,
+            "workload": 0.1020408163265306,
+            "ml": 0.14746031746031746
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.24232166261063035,
+            "component_resolved_count": 14.0,
+            "product_resolved_count": 34.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 3.0,
+            "similar_bug_max_sim": 0.3830809067975056,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 278.2894906528819,
+            "total_resolved": 223.0,
+            "temporal_total_resolved": 12.7572,
+            "temporal_component_resolved_count": 1.7485,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 278.2894906528819,
+            "open_bug_count": 88.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1020408163265306,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 278.2894906528819,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.21824420634920633
+          },
+          "insufficient_evidence": false,
+          "name": "Drew Wilson",
+          "rank": 1,
+          "expertise_score": 0.21824420634920633,
+          "recent_activity_score": 0.21308743046013093,
+          "workload_score": 0.1020408163265306,
+          "bug_similarity_score": 0.3830809067975056,
+          "confidence_score": 0.14746031746031746,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'ui' (14 resolved bugs, recency-weighted: 1.7), previously resolved 3 similar bug(s) (similarity 0.38), with heavy current workload (88 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 14 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 14.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.75",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.7485
+            },
+            {
+              "text": "Previously resolved 3 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 3.0
+            },
+            {
+              "text": "Heavy workload penalty applied (88 open bugs)",
+              "feature": "open_bug_count",
+              "value": 88.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.24)",
+              "feature": "tfidf_sim",
+              "value": 0.24232166261063035
+            }
+          ]
+        },
+        {
+          "developer_id": "taylor.ross@synthetic.example",
+          "final_score": 0.21195063346849755,
+          "confidence": 0.17212962962962963,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.19436525925925924,
+            "similar_bug": 0.3830809067975056,
+            "recency": 0.1917878958726174,
+            "workload": 0.09615384615384615,
+            "ml": 0.17212962962962963
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.2198825962965062,
+            "component_resolved_count": 20.0,
+            "product_resolved_count": 48.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3830809067975056,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 297.24574078653933,
+            "total_resolved": 295.0,
+            "temporal_total_resolved": 15.8049,
+            "temporal_component_resolved_count": 1.1783,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 297.24574078653933,
+            "open_bug_count": 94.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.09615384615384615,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 297.24574078653933,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.19436525925925924
+          },
+          "insufficient_evidence": false,
+          "name": "Taylor Ross",
+          "rank": 2,
+          "expertise_score": 0.19436525925925924,
+          "recent_activity_score": 0.1917878958726174,
+          "workload_score": 0.09615384615384615,
+          "bug_similarity_score": 0.3830809067975056,
+          "confidence_score": 0.17212962962962963,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'ui' (20 resolved bugs, recency-weighted: 1.2), previously resolved 1 similar bug(s) (similarity 0.38), with heavy current workload (94 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 20 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 20.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.18",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.1783
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (94 open bugs)",
+              "feature": "open_bug_count",
+              "value": 94.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.22)",
+              "feature": "tfidf_sim",
+              "value": 0.2198825962965062
+            }
+          ]
+        },
+        {
+          "developer_id": "alex.morgan@synthetic.example",
+          "final_score": 0.19600760726965788,
+          "confidence": 0.07851851851851853,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.09509503703703703,
+            "similar_bug": 0.3830809067975056,
+            "recency": 0.1940010980299011,
+            "workload": 0.2127659574468085,
+            "ml": 0.07851851851851853
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.1187467128541789,
+            "component_resolved_count": 3.0,
+            "product_resolved_count": 20.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3830809067975056,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 295.1804627976389,
+            "total_resolved": 96.0,
+            "temporal_total_resolved": 7.4325,
+            "temporal_component_resolved_count": 0.6294,
+            "distinct_components": 14.0,
+            "days_since_last_activity": 295.1804627976389,
+            "open_bug_count": 37.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.2127659574468085,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 295.1804627976389,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.09509503703703703
+          },
+          "insufficient_evidence": false,
+          "name": "Alex Morgan",
+          "rank": 3,
+          "expertise_score": 0.09509503703703703,
+          "recent_activity_score": 0.1940010980299011,
+          "workload_score": 0.2127659574468085,
+          "bug_similarity_score": 0.3830809067975056,
+          "confidence_score": 0.07851851851851853,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'ui' (3 resolved), previously resolved 1 similar bug(s) (similarity 0.38), with heavy current workload (37 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 3 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 3.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.63",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.6294
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (37 open bugs)",
+              "feature": "open_bug_count",
+              "value": 37.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.12)",
+              "feature": "tfidf_sim",
+              "value": 0.1187467128541789
+            }
+          ]
+        },
+        {
+          "developer_id": "devon.clark@synthetic.example",
+          "final_score": 0.16643703203300808,
+          "confidence": 0.09470899470899471,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.07478384656084656,
+            "similar_bug": 0.3830809067975056,
+            "recency": 0.04312630383558512,
+            "workload": 0.25641025641025644,
+            "ml": 0.09470899470899471
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.14720109915782964,
+            "component_resolved_count": 3.0,
+            "product_resolved_count": 21.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3830809067975056,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 565.8519906394213,
+            "total_resolved": 113.0,
+            "temporal_total_resolved": 4.5999,
+            "temporal_component_resolved_count": 0.1889,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 565.8519906394213,
+            "open_bug_count": 29.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.25641025641025644,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 565.8519906394213,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.07478384656084656
+          },
+          "insufficient_evidence": false,
+          "name": "Devon Clark",
+          "rank": 4,
+          "expertise_score": 0.07478384656084656,
+          "recent_activity_score": 0.04312630383558512,
+          "workload_score": 0.25641025641025644,
+          "bug_similarity_score": 0.3830809067975056,
+          "confidence_score": 0.09470899470899471,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'ui' (3 resolved), previously resolved 1 similar bug(s) (similarity 0.38), outdated recent activity (565 days ago), with heavy current workload (29 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 3 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 3.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.19",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.1889
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 565 days ago",
+              "feature": "days_since_last_activity",
+              "value": 565.8519906394213
+            },
+            {
+              "text": "Lower current workload than median (29 open bugs)",
+              "feature": "open_bug_count",
+              "value": 29.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.15)",
+              "feature": "tfidf_sim",
+              "value": 0.14720109915782964
+            }
+          ]
+        },
+        {
+          "developer_id": "sam.chen@synthetic.example",
+          "final_score": 0.14728324182599772,
+          "confidence": 0.09202380952380952,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.0684744761904762,
+            "similar_bug": 0.3830809067975056,
+            "recency": 0.03456816813334879,
+            "workload": 0.18181818181818182,
+            "ml": 0.09202380952380952
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.10213647907581046,
+            "component_resolved_count": 2.0,
+            "product_resolved_count": 28.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3830809067975056,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 605.6679629737152,
+            "total_resolved": 98.0,
+            "temporal_total_resolved": 4.9026,
+            "temporal_component_resolved_count": 0.1237,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 605.6679629737152,
+            "open_bug_count": 45.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.18181818181818182,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 605.6679629737152,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.0684744761904762
+          },
+          "insufficient_evidence": false,
+          "name": "Sam Chen",
+          "rank": 5,
+          "expertise_score": 0.0684744761904762,
+          "recent_activity_score": 0.03456816813334879,
+          "workload_score": 0.18181818181818182,
+          "bug_similarity_score": 0.3830809067975056,
+          "confidence_score": 0.09202380952380952,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'ui' (2 resolved), previously resolved 1 similar bug(s) (similarity 0.38), outdated recent activity (605 days ago), with heavy current workload (45 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 2 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 2.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.12",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.1237
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 605 days ago",
+              "feature": "days_since_last_activity",
+              "value": 605.6679629737152
+            },
+            {
+              "text": "Lower current workload than median (45 open bugs)",
+              "feature": "open_bug_count",
+              "value": 45.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.10)",
+              "feature": "tfidf_sim",
+              "value": 0.10213647907581046
+            }
+          ]
+        }
+      ],
+      "similar_bugs": [
+        {
+          "bug_id": 9000032,
+          "similarity": 0.3830809067975056,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-02-26T10:29:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000116,
+          "similarity": 0.3830809067975056,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-03-31T14:11:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000368,
+          "similarity": 0.3830809067975056,
+          "assignee": "devon.clark@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-12-16T01:11:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000452,
+          "similarity": 0.3830809067975056,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-01-18T15:39:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000620,
+          "similarity": 0.3830809067975056,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-10-06T19:19:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000704,
+          "similarity": 0.3830809067975056,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-10-03T11:44:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000788,
+          "similarity": 0.3830809067975056,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-03-27T16:26:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9000872,
+          "similarity": 0.3830809067975056,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-01-08T19:58:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9001040,
+          "similarity": 0.3830809067975056,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2023-04-22T12:07:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        },
+        {
+          "bug_id": 9001124,
+          "similarity": 0.3830809067975056,
+          "assignee": "sam.chen@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-09-05T09:02:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "incorrect state after switching perspectives"
+        }
+      ]
+    },
+    {
+      "bug": {
+        "product": "jdt",
+        "component": "compiler",
+        "severity": "normal",
+        "priority": "p2",
+        "title": "Compiler reports a null pointer for a valid generic method",
+        "description": "A valid generic method triggers a null pointer in the compiler."
+      },
+      "recommendations": [
+        {
+          "developer_id": "taylor.ross@synthetic.example",
+          "final_score": 0.23259921325754201,
+          "confidence": 0.1409589947089947,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.2521473465608466,
+            "similar_bug": 0.3706930289583603,
+            "recency": 0.19185449805381039,
+            "workload": 0.09615384615384615,
+            "ml": 0.1409589947089947
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.16557493597005732,
+            "component_resolved_count": 21.0,
+            "product_resolved_count": 59.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3706930289583603,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 297.1832430390278,
+            "total_resolved": 295.0,
+            "temporal_total_resolved": 15.8049,
+            "temporal_component_resolved_count": 2.2932,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 297.1832430390278,
+            "open_bug_count": 94.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.09615384615384615,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 297.1832430390278,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.2521473465608466
+          },
+          "insufficient_evidence": false,
+          "name": "Taylor Ross",
+          "rank": 1,
+          "expertise_score": 0.2521473465608466,
+          "recent_activity_score": 0.19185449805381039,
+          "workload_score": 0.09615384615384615,
+          "bug_similarity_score": 0.3706930289583603,
+          "confidence_score": 0.1409589947089947,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'compiler' (21 resolved bugs, recency-weighted: 2.3), previously resolved 1 similar bug(s) (similarity 0.37), with heavy current workload (94 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 21 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 21.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 2.29",
+              "feature": "temporal_component_resolved_count",
+              "value": 2.2932
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (94 open bugs)",
+              "feature": "open_bug_count",
+              "value": 94.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.17)",
+              "feature": "tfidf_sim",
+              "value": 0.16557493597005732
+            }
+          ]
+        },
+        {
+          "developer_id": "skyler.davis@synthetic.example",
+          "final_score": 0.19975607112694427,
+          "confidence": 0.13402116402116404,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.12283475661375662,
+            "similar_bug": 0.3706930289583603,
+            "recency": 0.1551450861761204,
+            "workload": 0.22727272727272727,
+            "ml": 0.13402116402116404
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.26854166727539064,
+            "component_resolved_count": 6.0,
+            "product_resolved_count": 28.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3706930289583603,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 335.4110208052315,
+            "total_resolved": 112.0,
+            "temporal_total_resolved": 4.411,
+            "temporal_component_resolved_count": 0.5103,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 335.4110208052315,
+            "open_bug_count": 34.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.22727272727272727,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 335.4110208052315,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.12283475661375662
+          },
+          "insufficient_evidence": false,
+          "name": "Skyler Davis",
+          "rank": 2,
+          "expertise_score": 0.12283475661375662,
+          "recent_activity_score": 0.1551450861761204,
+          "workload_score": 0.22727272727272727,
+          "bug_similarity_score": 0.3706930289583603,
+          "confidence_score": 0.13402116402116404,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'compiler' (6 resolved bugs, recency-weighted: 0.5), previously resolved 1 similar bug(s) (similarity 0.37), with heavy current workload (34 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 6 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 6.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.51",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.5103
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (34 open bugs)",
+              "feature": "open_bug_count",
+              "value": 34.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.27)",
+              "feature": "tfidf_sim",
+              "value": 0.26854166727539064
+            }
+          ]
+        },
+        {
+          "developer_id": "quinn.brown@synthetic.example",
+          "final_score": 0.1979903346973576,
+          "confidence": 0.16400132275132273,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.15149885978835978,
+            "similar_bug": 0.3706930289583603,
+            "recency": 0.1438471318482598,
+            "workload": 0.1724137931034483,
+            "ml": 0.16400132275132273
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.2285320498703339,
+            "component_resolved_count": 12.0,
+            "product_resolved_count": 26.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3706930289583603,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 349.0207429811459,
+            "total_resolved": 136.0,
+            "temporal_total_resolved": 10.1633,
+            "temporal_component_resolved_count": 0.6414,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 349.0207429811459,
+            "open_bug_count": 48.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1724137931034483,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 349.0207429811459,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.15149885978835978
+          },
+          "insufficient_evidence": false,
+          "name": "Quinn Brown",
+          "rank": 3,
+          "expertise_score": 0.15149885978835978,
+          "recent_activity_score": 0.1438471318482598,
+          "workload_score": 0.1724137931034483,
+          "bug_similarity_score": 0.3706930289583603,
+          "confidence_score": 0.16400132275132273,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'compiler' (12 resolved bugs, recency-weighted: 0.6), previously resolved 1 similar bug(s) (similarity 0.37), with heavy current workload (48 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 12 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 12.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.64",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.6414
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (48 open bugs)",
+              "feature": "open_bug_count",
+              "value": 48.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.23)",
+              "feature": "tfidf_sim",
+              "value": 0.2285320498703339
+            }
+          ]
+        },
+        {
+          "developer_id": "alex.morgan@synthetic.example",
+          "final_score": 0.1963901949475814,
+          "confidence": 0.14333333333333334,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.12629766666666667,
+            "similar_bug": 0.3706930289583603,
+            "recency": 0.1458966549994047,
+            "workload": 0.2127659574468085,
+            "ml": 0.14333333333333334
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.23137690515414963,
+            "component_resolved_count": 1.0,
+            "product_resolved_count": 8.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3706930289583603,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 346.47421506883103,
+            "total_resolved": 96.0,
+            "temporal_total_resolved": 7.4325,
+            "temporal_component_resolved_count": 0.4733,
+            "distinct_components": 14.0,
+            "days_since_last_activity": 346.47421506883103,
+            "open_bug_count": 37.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.2127659574468085,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 346.47421506883103,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.12629766666666667
+          },
+          "insufficient_evidence": false,
+          "name": "Alex Morgan",
+          "rank": 4,
+          "expertise_score": 0.12629766666666667,
+          "recent_activity_score": 0.1458966549994047,
+          "workload_score": 0.2127659574468085,
+          "bug_similarity_score": 0.3706930289583603,
+          "confidence_score": 0.14333333333333334,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'compiler' (1 resolved), previously resolved 1 similar bug(s) (similarity 0.37), with heavy current workload (37 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 1 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 1.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.47",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.4733
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (37 open bugs)",
+              "feature": "open_bug_count",
+              "value": 37.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.23)",
+              "feature": "tfidf_sim",
+              "value": 0.23137690515414963
+            }
+          ]
+        },
+        {
+          "developer_id": "morgan.lee@synthetic.example",
+          "final_score": 0.19295220729213025,
+          "confidence": 0.049155844155844154,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.0878182987012987,
+            "similar_bug": 0.3706930289583603,
+            "recency": 0.2100980767663602,
+            "workload": 0.20833333333333334,
+            "ml": 0.049155844155844154
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.18248669052993108,
+            "component_resolved_count": 3.0,
+            "product_resolved_count": 13.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.3706930289583603,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 280.8325485125116,
+            "total_resolved": 113.0,
+            "temporal_total_resolved": 8.3007,
+            "temporal_component_resolved_count": 0.7981,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 280.8325485125116,
+            "open_bug_count": 38.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.20833333333333334,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 280.8325485125116,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.0878182987012987
+          },
+          "insufficient_evidence": false,
+          "name": "Morgan Lee",
+          "rank": 5,
+          "expertise_score": 0.0878182987012987,
+          "recent_activity_score": 0.2100980767663602,
+          "workload_score": 0.20833333333333334,
+          "bug_similarity_score": 0.3706930289583603,
+          "confidence_score": 0.049155844155844154,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'compiler' (3 resolved), previously resolved 1 similar bug(s) (similarity 0.37), with heavy current workload (38 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 3 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 3.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.80",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.7981
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (38 open bugs)",
+              "feature": "open_bug_count",
+              "value": 38.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.18)",
+              "feature": "tfidf_sim",
+              "value": 0.18248669052993108
+            }
+          ]
+        }
+      ],
+      "similar_bugs": [
+        {
+          "bug_id": 9000028,
+          "similarity": 0.3706930289583603,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2023-03-22T17:05:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000154,
+          "similarity": 0.3706930289583603,
+          "assignee": "jordan.patel@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-03-15T10:46:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000196,
+          "similarity": 0.3706930289583603,
+          "assignee": "quinn.brown@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-12-25T09:07:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000238,
+          "similarity": 0.3706930289583603,
+          "assignee": "jamie.garcia@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2020-08-12T01:16:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000280,
+          "similarity": 0.3706930289583603,
+          "assignee": "jordan.patel@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-01-02T01:47:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000364,
+          "similarity": 0.3706930289583603,
+          "assignee": "jamie.garcia@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-01-08T05:41:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000490,
+          "similarity": 0.3706930289583603,
+          "assignee": "morgan.lee@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-03-15T21:22:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000574,
+          "similarity": 0.3706930289583603,
+          "assignee": "skyler.davis@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2023-08-21T14:11:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000616,
+          "similarity": 0.3706930289583603,
+          "assignee": "jamie.garcia@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-04-23T15:31:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        },
+        {
+          "bug_id": 9000658,
+          "similarity": 0.3706930289583603,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2023-04-14T04:01:00Z",
+          "component": "apt",
+          "product": "jdt",
+          "title": "null pointer when opening apt"
+        }
+      ]
+    },
+    {
+      "bug": {
+        "product": "cdt",
+        "component": "debug",
+        "severity": "major",
+        "priority": "p1",
+        "title": "Debugger does not refresh variables after stepping",
+        "description": "The debugger variable view remains stale after stepping through code."
+      },
+      "recommendations": [
+        {
+          "developer_id": "quinn.brown@synthetic.example",
+          "final_score": 0.24647497341622937,
+          "confidence": 0.21328294853294852,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.26620891654641654,
+            "similar_bug": 0.24143153601571007,
+            "recency": 0.2861117048691553,
+            "workload": 0.1724137931034483,
+            "ml": 0.21328294853294852
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.21427354287668537,
+            "component_resolved_count": 12.0,
+            "product_resolved_count": 22.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 2.0,
+            "similar_bug_max_sim": 0.24143153601571007,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 225.24713423133105,
+            "total_resolved": 136.0,
+            "temporal_total_resolved": 10.1633,
+            "temporal_component_resolved_count": 1.8225,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 225.24713423133105,
+            "open_bug_count": 48.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1724137931034483,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 225.24713423133105,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.26620891654641654
+          },
+          "insufficient_evidence": false,
+          "name": "Quinn Brown",
+          "rank": 1,
+          "expertise_score": 0.26620891654641654,
+          "recent_activity_score": 0.2861117048691553,
+          "workload_score": 0.1724137931034483,
+          "bug_similarity_score": 0.24143153601571007,
+          "confidence_score": 0.21328294853294852,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'debug' (12 resolved bugs, recency-weighted: 1.8), previously resolved 2 similar bug(s) (similarity 0.24), with heavy current workload (48 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 12 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 12.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.82",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.8225
+            },
+            {
+              "text": "Previously resolved 2 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 2.0
+            },
+            {
+              "text": "Heavy workload penalty applied (48 open bugs)",
+              "feature": "open_bug_count",
+              "value": 48.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.21)",
+              "feature": "tfidf_sim",
+              "value": 0.21427354287668537
+            }
+          ]
+        },
+        {
+          "developer_id": "casey.kim@synthetic.example",
+          "final_score": 0.20656028276692429,
+          "confidence": 0.13546296296296295,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.21085892592592592,
+            "similar_bug": 0.24143153601571007,
+            "recency": 0.2029853593003928,
+            "workload": 0.16666666666666666,
+            "ml": 0.13546296296296295
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.22276568252102633,
+            "component_resolved_count": 21.0,
+            "product_resolved_count": 30.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.24143153601571007,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 287.0318563585532,
+            "total_resolved": 159.0,
+            "temporal_total_resolved": 11.2511,
+            "temporal_component_resolved_count": 1.7544,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 287.0318563585532,
+            "open_bug_count": 50.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.16666666666666666,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 287.0318563585532,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.21085892592592592
+          },
+          "insufficient_evidence": false,
+          "name": "Casey Kim",
+          "rank": 2,
+          "expertise_score": 0.21085892592592592,
+          "recent_activity_score": 0.2029853593003928,
+          "workload_score": 0.16666666666666666,
+          "bug_similarity_score": 0.24143153601571007,
+          "confidence_score": 0.13546296296296295,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'debug' (21 resolved bugs, recency-weighted: 1.8), previously resolved 1 similar bug(s) (similarity 0.24), with heavy current workload (50 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 21 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 21.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.75",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.7544
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (50 open bugs)",
+              "feature": "open_bug_count",
+              "value": 50.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.22)",
+              "feature": "tfidf_sim",
+              "value": 0.22276568252102633
+            }
+          ]
+        },
+        {
+          "developer_id": "riley.jones@synthetic.example",
+          "final_score": 0.20464612594712356,
+          "confidence": 0.21666666666666667,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.17989333333333335,
+            "similar_bug": 0.24143153601571007,
+            "recency": 0.17201242705324096,
+            "workload": 0.25,
+            "ml": 0.21666666666666667
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.19172039941363317,
+            "component_resolved_count": 2.0,
+            "product_resolved_count": 11.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.24143153601571007,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 316.8339398044329,
+            "total_resolved": 122.0,
+            "temporal_total_resolved": 8.9927,
+            "temporal_component_resolved_count": 0.558,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 316.8339398044329,
+            "open_bug_count": 30.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.25,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 316.8339398044329,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.17989333333333335
+          },
+          "insufficient_evidence": false,
+          "name": "Riley Jones",
+          "rank": 3,
+          "expertise_score": 0.17989333333333335,
+          "recent_activity_score": 0.17201242705324096,
+          "workload_score": 0.25,
+          "bug_similarity_score": 0.24143153601571007,
+          "confidence_score": 0.21666666666666667,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'debug' (2 resolved), previously resolved 1 similar bug(s) (similarity 0.24), with heavy current workload (30 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 2 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 2.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.56",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.558
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (30 open bugs)",
+              "feature": "open_bug_count",
+              "value": 30.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.19)",
+              "feature": "tfidf_sim",
+              "value": 0.19172039941363317
+            }
+          ]
+        },
+        {
+          "developer_id": "taylor.ross@synthetic.example",
+          "final_score": 0.1590808983397648,
+          "confidence": 0.16212962962962962,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.16388325925925926,
+            "similar_bug": 0.266672013978178,
+            "recency": 0.10481211304828128,
+            "workload": 0.09615384615384615,
+            "ml": 0.16212962962962962
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.2201187518848804,
+            "component_resolved_count": 18.0,
+            "product_resolved_count": 67.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 3.0,
+            "similar_bug_max_sim": 0.266672013978178,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 406.005467625463,
+            "total_resolved": 295.0,
+            "temporal_total_resolved": 15.8049,
+            "temporal_component_resolved_count": 0.8357,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 406.005467625463,
+            "open_bug_count": 94.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.09615384615384615,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 406.005467625463,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.16388325925925926
+          },
+          "insufficient_evidence": false,
+          "name": "Taylor Ross",
+          "rank": 4,
+          "expertise_score": 0.16388325925925926,
+          "recent_activity_score": 0.10481211304828128,
+          "workload_score": 0.09615384615384615,
+          "bug_similarity_score": 0.266672013978178,
+          "confidence_score": 0.16212962962962962,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'debug' (18 resolved bugs, recency-weighted: 0.8), previously resolved 3 similar bug(s) (similarity 0.27), outdated recent activity (406 days ago), with heavy current workload (94 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 18 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 18.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.84",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.8357
+            },
+            {
+              "text": "Previously resolved 3 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 3.0
+            },
+            {
+              "text": "Inactivity notice: last active 406 days ago",
+              "feature": "days_since_last_activity",
+              "value": 406.005467625463
+            },
+            {
+              "text": "Heavy workload penalty applied (94 open bugs)",
+              "feature": "open_bug_count",
+              "value": 94.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.22)",
+              "feature": "tfidf_sim",
+              "value": 0.2201187518848804
+            }
+          ]
+        },
+        {
+          "developer_id": "drew.wilson@synthetic.example",
+          "final_score": 0.15316910102429482,
+          "confidence": 0.17285714285714288,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.15927814285714287,
+            "similar_bug": 0.24143153601571007,
+            "recency": 0.10381686706494767,
+            "workload": 0.1020408163265306,
+            "ml": 0.17285714285714288
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.23695377186095753,
+            "component_resolved_count": 14.0,
+            "product_resolved_count": 56.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.24143153601571007,
+            "severity_encoded": 3.0,
+            "priority_encoded": 1.0,
+            "days_since_last": 407.7228286156713,
+            "total_resolved": 223.0,
+            "temporal_total_resolved": 12.7572,
+            "temporal_component_resolved_count": 0.6703,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 407.7228286156713,
+            "open_bug_count": 88.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1020408163265306,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 407.7228286156713,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.15927814285714287
+          },
+          "insufficient_evidence": false,
+          "name": "Drew Wilson",
+          "rank": 5,
+          "expertise_score": 0.15927814285714287,
+          "recent_activity_score": 0.10381686706494767,
+          "workload_score": 0.1020408163265306,
+          "bug_similarity_score": 0.24143153601571007,
+          "confidence_score": 0.17285714285714288,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'debug' (14 resolved bugs, recency-weighted: 0.7), previously resolved 1 similar bug(s) (similarity 0.24), outdated recent activity (407 days ago), with heavy current workload (88 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 14 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 14.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.67",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.6703
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 407 days ago",
+              "feature": "days_since_last_activity",
+              "value": 407.7228286156713
+            },
+            {
+              "text": "Heavy workload penalty applied (88 open bugs)",
+              "feature": "open_bug_count",
+              "value": 88.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.24)",
+              "feature": "tfidf_sim",
+              "value": 0.23695377186095753
+            }
+          ]
+        }
+      ],
+      "similar_bugs": [
+        {
+          "bug_id": 9000284,
+          "similarity": 0.266672013978178,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-09-10T17:59:00Z",
+          "component": "debug",
+          "product": "cdt",
+          "title": "improve performance of core refresh"
+        },
+        {
+          "bug_id": 9000003,
+          "similarity": 0.24143153601571007,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-11-11T07:31:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000045,
+          "similarity": 0.24143153601571007,
+          "assignee": "jordan.patel@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-11-29T14:01:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000087,
+          "similarity": 0.24143153601571007,
+          "assignee": "riley.jones@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2026-01-09T11:18:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000255,
+          "similarity": 0.24143153601571007,
+          "assignee": "quinn.brown@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-05-26T15:25:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000339,
+          "similarity": 0.24143153601571007,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-08-04T23:45:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000381,
+          "similarity": 0.24143153601571007,
+          "assignee": "quinn.brown@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-06-02T15:57:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000423,
+          "similarity": 0.24143153601571007,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-10-04T01:45:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000465,
+          "similarity": 0.24143153601571007,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-01-28T17:56:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        },
+        {
+          "bug_id": 9000507,
+          "similarity": 0.24143153601571007,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-06-28T04:58:00Z",
+          "component": "debug",
+          "product": "platform",
+          "title": "improve performance of debug refresh"
+        }
+      ]
+    },
+    {
+      "bug": {
+        "product": "pde",
+        "component": "build",
+        "severity": "minor",
+        "priority": "p3",
+        "title": "Build configuration omits a generated resource",
+        "description": "A generated resource is missing from the PDE build output."
+      },
+      "recommendations": [
+        {
+          "developer_id": "morgan.lee@synthetic.example",
+          "final_score": 0.2848281584463525,
+          "confidence": 0.2965582010582011,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.2851628306878307,
+            "similar_bug": 0.44213431510101764,
+            "recency": 0.20334748242175016,
+            "workload": 0.20833333333333334,
+            "ml": 0.2965582010582011
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.14143634642456498,
+            "component_resolved_count": 15.0,
+            "product_resolved_count": 20.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 3.0,
+            "similar_bug_max_sim": 0.44213431510101764,
+            "severity_encoded": 4.0,
+            "priority_encoded": 3.0,
+            "days_since_last": 286.71102490016204,
+            "total_resolved": 113.0,
+            "temporal_total_resolved": 8.3007,
+            "temporal_component_resolved_count": 1.32,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 286.71102490016204,
+            "open_bug_count": 38.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.20833333333333334,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 286.71102490016204,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.2851628306878307
+          },
+          "insufficient_evidence": false,
+          "name": "Morgan Lee",
+          "rank": 1,
+          "expertise_score": 0.2851628306878307,
+          "recent_activity_score": 0.20334748242175016,
+          "workload_score": 0.20833333333333334,
+          "bug_similarity_score": 0.44213431510101764,
+          "confidence_score": 0.2965582010582011,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'build' (15 resolved bugs, recency-weighted: 1.3), previously resolved 3 similar bug(s) (similarity 0.44), with heavy current workload (38 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 15 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 15.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.32",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.32
+            },
+            {
+              "text": "Previously resolved 3 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 3.0
+            },
+            {
+              "text": "Lower current workload than median (38 open bugs)",
+              "feature": "open_bug_count",
+              "value": 38.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.14)",
+              "feature": "tfidf_sim",
+              "value": 0.14143634642456498
+            }
+          ]
+        },
+        {
+          "developer_id": "skyler.davis@synthetic.example",
+          "final_score": 0.2415495020529397,
+          "confidence": 0.16,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.155926,
+            "similar_bug": 0.44213431510101764,
+            "recency": 0.2264884678909536,
+            "workload": 0.22727272727272727,
+            "ml": 0.16
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.08835122722021357,
+            "component_resolved_count": 3.0,
+            "product_resolved_count": 8.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.44213431510101764,
+            "severity_encoded": 4.0,
+            "priority_encoded": 3.0,
+            "days_since_last": 267.311024953912,
+            "total_resolved": 112.0,
+            "temporal_total_resolved": 4.411,
+            "temporal_component_resolved_count": 0.7418,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 267.311024953912,
+            "open_bug_count": 34.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.22727272727272727,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 267.311024953912,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.155926
+          },
+          "insufficient_evidence": false,
+          "name": "Skyler Davis",
+          "rank": 2,
+          "expertise_score": 0.155926,
+          "recent_activity_score": 0.2264884678909536,
+          "workload_score": 0.22727272727272727,
+          "bug_similarity_score": 0.44213431510101764,
+          "confidence_score": 0.16,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'build' (3 resolved), previously resolved 1 similar bug(s) (similarity 0.44), with heavy current workload (34 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 3 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 3.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.74",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.7418
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Lower current workload than median (34 open bugs)",
+              "feature": "open_bug_count",
+              "value": 34.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.09)",
+              "feature": "tfidf_sim",
+              "value": 0.08835122722021357
+            }
+          ]
+        },
+        {
+          "developer_id": "alex.morgan@synthetic.example",
+          "final_score": 0.22709651265369737,
+          "confidence": 0.23179232804232802,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.19855901322751324,
+            "similar_bug": 0.44213431510101764,
+            "recency": 0.08346426426563423,
+            "workload": 0.2127659574468085,
+            "ml": 0.23179232804232802
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.19361134030513288,
+            "component_resolved_count": 15.0,
+            "product_resolved_count": 20.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 3.0,
+            "similar_bug_max_sim": 0.44213431510101764,
+            "severity_encoded": 4.0,
+            "priority_encoded": 3.0,
+            "days_since_last": 447.00060808773145,
+            "total_resolved": 96.0,
+            "temporal_total_resolved": 7.4325,
+            "temporal_component_resolved_count": 0.6842,
+            "distinct_components": 14.0,
+            "days_since_last_activity": 447.00060808773145,
+            "open_bug_count": 37.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.2127659574468085,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 447.00060808773145,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.19855901322751324
+          },
+          "insufficient_evidence": false,
+          "name": "Alex Morgan",
+          "rank": 3,
+          "expertise_score": 0.19855901322751324,
+          "recent_activity_score": 0.08346426426563423,
+          "workload_score": 0.2127659574468085,
+          "bug_similarity_score": 0.44213431510101764,
+          "confidence_score": 0.23179232804232802,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'build' (15 resolved bugs, recency-weighted: 0.7), previously resolved 3 similar bug(s) (similarity 0.44), outdated recent activity (447 days ago), with heavy current workload (37 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 15 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 15.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.68",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.6842
+            },
+            {
+              "text": "Previously resolved 3 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 3.0
+            },
+            {
+              "text": "Inactivity notice: last active 447 days ago",
+              "feature": "days_since_last_activity",
+              "value": 447.00060808773145
+            },
+            {
+              "text": "Lower current workload than median (37 open bugs)",
+              "feature": "open_bug_count",
+              "value": 37.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.19)",
+              "feature": "tfidf_sim",
+              "value": 0.19361134030513288
+            }
+          ]
+        },
+        {
+          "developer_id": "casey.kim@synthetic.example",
+          "final_score": 0.22380224323907907,
+          "confidence": 0.2769285714285714,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.21745357142857144,
+            "similar_bug": 0.44213431510101764,
+            "recency": 0.0753030915705681,
+            "workload": 0.16666666666666666,
+            "ml": 0.2769285714285714
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.11313996439979503,
+            "component_resolved_count": 14.0,
+            "product_resolved_count": 19.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.44213431510101764,
+            "severity_encoded": 4.0,
+            "priority_encoded": 3.0,
+            "days_since_last": 465.5221358949074,
+            "total_resolved": 159.0,
+            "temporal_total_resolved": 11.2511,
+            "temporal_component_resolved_count": 0.535,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 465.5221358949074,
+            "open_bug_count": 50.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.16666666666666666,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 465.5221358949074,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.21745357142857144
+          },
+          "insufficient_evidence": false,
+          "name": "Casey Kim",
+          "rank": 4,
+          "expertise_score": 0.21745357142857144,
+          "recent_activity_score": 0.0753030915705681,
+          "workload_score": 0.16666666666666666,
+          "bug_similarity_score": 0.44213431510101764,
+          "confidence_score": 0.2769285714285714,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'build' (14 resolved bugs, recency-weighted: 0.5), previously resolved 1 similar bug(s) (similarity 0.44), outdated recent activity (465 days ago), with heavy current workload (50 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 14 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 14.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.54",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.535
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 465 days ago",
+              "feature": "days_since_last_activity",
+              "value": 465.5221358949074
+            },
+            {
+              "text": "Heavy workload penalty applied (50 open bugs)",
+              "feature": "open_bug_count",
+              "value": 50.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.11)",
+              "feature": "tfidf_sim",
+              "value": 0.11313996439979503
+            }
+          ]
+        },
+        {
+          "developer_id": "devon.clark@synthetic.example",
+          "final_score": 0.21361101434253982,
+          "confidence": 0.24963227513227512,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.17355897883597884,
+            "similar_bug": 0.44213431510101764,
+            "recency": 0.022392542529467263,
+            "workload": 0.25641025641025644,
+            "ml": 0.24963227513227512
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.11338335001891509,
+            "component_resolved_count": 11.0,
+            "product_resolved_count": 14.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.44213431510101764,
+            "severity_encoded": 4.0,
+            "priority_encoded": 3.0,
+            "days_since_last": 683.8249137018981,
+            "total_resolved": 113.0,
+            "temporal_total_resolved": 4.5999,
+            "temporal_component_resolved_count": 0.1614,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 683.8249137018981,
+            "open_bug_count": 29.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.25641025641025644,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 683.8249137018981,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.17355897883597884
+          },
+          "insufficient_evidence": false,
+          "name": "Devon Clark",
+          "rank": 5,
+          "expertise_score": 0.17355897883597884,
+          "recent_activity_score": 0.022392542529467263,
+          "workload_score": 0.25641025641025644,
+          "bug_similarity_score": 0.44213431510101764,
+          "confidence_score": 0.24963227513227512,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'build' (11 resolved bugs, recency-weighted: 0.2), previously resolved 1 similar bug(s) (similarity 0.44), outdated recent activity (683 days ago), with heavy current workload (29 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 11 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 11.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.16",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.1614
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 683 days ago",
+              "feature": "days_since_last_activity",
+              "value": 683.8249137018981
+            },
+            {
+              "text": "Lower current workload than median (29 open bugs)",
+              "feature": "open_bug_count",
+              "value": 29.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.11)",
+              "feature": "tfidf_sim",
+              "value": 0.11338335001891509
+            }
+          ]
+        }
+      ],
+      "similar_bugs": [
+        {
+          "bug_id": 9000113,
+          "similarity": 0.44213431510101764,
+          "assignee": "morgan.lee@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-03-08T02:38:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000197,
+          "similarity": 0.44213431510101764,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-08-25T05:04:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000239,
+          "similarity": 0.44213431510101764,
+          "assignee": "skyler.davis@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-09-06T18:20:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000281,
+          "similarity": 0.44213431510101764,
+          "assignee": "sam.chen@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-01-26T09:17:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000365,
+          "similarity": 0.44213431510101764,
+          "assignee": "morgan.lee@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-02-09T20:59:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000407,
+          "similarity": 0.44213431510101764,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-03-15T08:13:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000449,
+          "similarity": 0.44213431510101764,
+          "assignee": "alex.morgan@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-04-21T11:26:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000491,
+          "similarity": 0.44213431510101764,
+          "assignee": "morgan.lee@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-02-05T21:57:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000533,
+          "similarity": 0.44213431510101764,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-09-04T23:06:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        },
+        {
+          "bug_id": 9000575,
+          "similarity": 0.44213431510101764,
+          "assignee": "devon.clark@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-09-12T11:53:00Z",
+          "component": "build",
+          "product": "pde",
+          "title": "null pointer when opening build"
+        }
+      ]
+    },
+    {
+      "bug": {
+        "product": "equinox",
+        "component": "framework",
+        "severity": "normal",
+        "priority": "p2",
+        "title": "Framework service remains active after bundle stop",
+        "description": "A framework service is not released after stopping its bundle."
+      },
+      "recommendations": [
+        {
+          "developer_id": "taylor.ross@synthetic.example",
+          "final_score": 0.25852954148837215,
+          "confidence": 0.19383201058201055,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.21034080687830686,
+            "similar_bug": 0.4926817945945449,
+            "recency": 0.2831304529368559,
+            "workload": 0.09615384615384615,
+            "ml": 0.19383201058201055
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.08578179931584345,
+            "component_resolved_count": 21.0,
+            "product_resolved_count": 25.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.4926817945945449,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 227.13255415965276,
+            "total_resolved": 295.0,
+            "temporal_total_resolved": 15.8049,
+            "temporal_component_resolved_count": 1.205,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 227.13255415965276,
+            "open_bug_count": 94.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.09615384615384615,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 227.13255415965276,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.21034080687830686
+          },
+          "insufficient_evidence": false,
+          "name": "Taylor Ross",
+          "rank": 1,
+          "expertise_score": 0.21034080687830686,
+          "recent_activity_score": 0.2831304529368559,
+          "workload_score": 0.09615384615384615,
+          "bug_similarity_score": 0.4926817945945449,
+          "confidence_score": 0.19383201058201055,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'framework' (21 resolved bugs, recency-weighted: 1.2), previously resolved 1 similar bug(s) (similarity 0.49), with heavy current workload (94 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 21 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 21.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.21",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.205
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (94 open bugs)",
+              "feature": "open_bug_count",
+              "value": 94.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.09)",
+              "feature": "tfidf_sim",
+              "value": 0.08578179931584345
+            }
+          ]
+        },
+        {
+          "developer_id": "casey.kim@synthetic.example",
+          "final_score": 0.2386887567354278,
+          "confidence": 0.18349470899470896,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.19685956084656084,
+            "similar_bug": 0.4926817945945449,
+            "recency": 0.14037620072280568,
+            "workload": 0.16666666666666666,
+            "ml": 0.18349470899470896
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.10682504262439133,
+            "component_resolved_count": 15.0,
+            "product_resolved_count": 32.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.4926817945945449,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 353.4172762104514,
+            "total_resolved": 159.0,
+            "temporal_total_resolved": 11.2511,
+            "temporal_component_resolved_count": 1.1084,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 353.4172762104514,
+            "open_bug_count": 50.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.16666666666666666,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 353.4172762104514,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.19685956084656084
+          },
+          "insufficient_evidence": false,
+          "name": "Casey Kim",
+          "rank": 2,
+          "expertise_score": 0.19685956084656084,
+          "recent_activity_score": 0.14037620072280568,
+          "workload_score": 0.16666666666666666,
+          "bug_similarity_score": 0.4926817945945449,
+          "confidence_score": 0.18349470899470896,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'framework' (15 resolved bugs, recency-weighted: 1.1), previously resolved 1 similar bug(s) (similarity 0.49), with heavy current workload (50 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 15 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 15.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 1.11",
+              "feature": "temporal_component_resolved_count",
+              "value": 1.1084
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Heavy workload penalty applied (50 open bugs)",
+              "feature": "open_bug_count",
+              "value": 50.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.11)",
+              "feature": "tfidf_sim",
+              "value": 0.10682504262439133
+            }
+          ]
+        },
+        {
+          "developer_id": "quinn.brown@synthetic.example",
+          "final_score": 0.2263158866381374,
+          "confidence": 0.18391137566137564,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.16311039417989415,
+            "similar_bug": 0.4926817945945449,
+            "recency": 0.1402630571329053,
+            "workload": 0.1724137931034483,
+            "ml": 0.18391137566137564
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.14082870754605198,
+            "component_resolved_count": 17.0,
+            "product_resolved_count": 30.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 2.0,
+            "similar_bug_max_sim": 0.4926817945945449,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 353.56241518666667,
+            "total_resolved": 136.0,
+            "temporal_total_resolved": 10.1633,
+            "temporal_component_resolved_count": 0.6224,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 353.56241518666667,
+            "open_bug_count": 48.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1724137931034483,
+            "recency_missing": 0.0,
+            "activity_tier": "low",
+            "recency_source_days": 353.56241518666667,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.16311039417989415
+          },
+          "insufficient_evidence": false,
+          "name": "Quinn Brown",
+          "rank": 3,
+          "expertise_score": 0.16311039417989415,
+          "recent_activity_score": 0.1402630571329053,
+          "workload_score": 0.1724137931034483,
+          "bug_similarity_score": 0.4926817945945449,
+          "confidence_score": 0.18391137566137564,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'framework' (17 resolved bugs, recency-weighted: 0.6), previously resolved 2 similar bug(s) (similarity 0.49), with heavy current workload (48 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 17 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 17.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.62",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.6224
+            },
+            {
+              "text": "Previously resolved 2 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 2.0
+            },
+            {
+              "text": "Heavy workload penalty applied (48 open bugs)",
+              "feature": "open_bug_count",
+              "value": 48.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.14)",
+              "feature": "tfidf_sim",
+              "value": 0.14082870754605198
+            }
+          ]
+        },
+        {
+          "developer_id": "drew.wilson@synthetic.example",
+          "final_score": 0.19093434531304804,
+          "confidence": 0.20700661375661375,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.15624029894179894,
+            "similar_bug": 0.4926817945945449,
+            "recency": 0.04746851776056668,
+            "workload": 0.1020408163265306,
+            "ml": 0.20700661375661375
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.07987276696840882,
+            "component_resolved_count": 15.0,
+            "product_resolved_count": 22.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 4.0,
+            "similar_bug_max_sim": 0.4926817945945449,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 548.5839429002431,
+            "total_resolved": 223.0,
+            "temporal_total_resolved": 12.7572,
+            "temporal_component_resolved_count": 0.3098,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 548.5839429002431,
+            "open_bug_count": 88.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.1020408163265306,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 548.5839429002431,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.15624029894179894
+          },
+          "insufficient_evidence": false,
+          "name": "Drew Wilson",
+          "rank": 4,
+          "expertise_score": 0.15624029894179894,
+          "recent_activity_score": 0.04746851776056668,
+          "workload_score": 0.1020408163265306,
+          "bug_similarity_score": 0.4926817945945449,
+          "confidence_score": 0.20700661375661375,
+          "summary_explanation": "This developer is recommended because of strong expertise in component 'framework' (15 resolved bugs, recency-weighted: 0.3), previously resolved 4 similar bug(s) (similarity 0.49), outdated recent activity (548 days ago), with heavy current workload (88 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 15 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 15.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.31",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.3098
+            },
+            {
+              "text": "Previously resolved 4 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 4.0
+            },
+            {
+              "text": "Inactivity notice: last active 548 days ago",
+              "feature": "days_since_last_activity",
+              "value": 548.5839429002431
+            },
+            {
+              "text": "Heavy workload penalty applied (88 open bugs)",
+              "feature": "open_bug_count",
+              "value": 88.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.08)",
+              "feature": "tfidf_sim",
+              "value": 0.07987276696840882
+            }
+          ]
+        },
+        {
+          "developer_id": "skyler.davis@synthetic.example",
+          "final_score": 0.19054345339885076,
+          "confidence": 0.0761904761904762,
+          "status": "manual_review",
+          "components": {
+            "expertise": 0.07489180952380953,
+            "similar_bug": 0.4926817945945449,
+            "recency": 0.0829791260793625,
+            "workload": 0.22727272727272727,
+            "ml": 0.0761904761904762
+          },
+          "feature_evidence": {
+            "tfidf_sim": 0.04378529391289155,
+            "component_resolved_count": 4.0,
+            "product_resolved_count": 21.0,
+            "component_match": 1.0,
+            "product_match": 1.0,
+            "similar_bug_hits": 1.0,
+            "similar_bug_max_sim": 0.4926817945945449,
+            "severity_encoded": 5.0,
+            "priority_encoded": 2.0,
+            "days_since_last": 448.04991525028936,
+            "total_resolved": 112.0,
+            "temporal_total_resolved": 4.411,
+            "temporal_component_resolved_count": 0.3624,
+            "distinct_components": 15.0,
+            "days_since_last_activity": 448.04991525028936,
+            "open_bug_count": 34.0,
+            "workload_status": "known",
+            "workload_tier": "excessive",
+            "workload_factor": 0.22727272727272727,
+            "recency_missing": 0.0,
+            "activity_tier": "inactive_outdated",
+            "recency_source_days": 448.04991525028936,
+            "cold_start_flag": 0.0,
+            "fallbacks_used": [],
+            "expertise_final": 0.07489180952380953
+          },
+          "insufficient_evidence": false,
+          "name": "Skyler Davis",
+          "rank": 5,
+          "expertise_score": 0.07489180952380953,
+          "recent_activity_score": 0.0829791260793625,
+          "workload_score": 0.22727272727272727,
+          "bug_similarity_score": 0.4926817945945449,
+          "confidence_score": 0.0761904761904762,
+          "summary_explanation": "This developer is recommended because of relevant historical bug-fixing experience in component 'framework' (4 resolved), previously resolved 1 similar bug(s) (similarity 0.49), outdated recent activity (448 days ago), with heavy current workload (34 open bugs, penalty applied).",
+          "explanations": [
+            {
+              "text": "Has resolved 4 bugs in this component",
+              "feature": "component_resolved_count",
+              "value": 4.0
+            },
+            {
+              "text": "Recency-weighted component expertise: 0.36",
+              "feature": "temporal_component_resolved_count",
+              "value": 0.3624
+            },
+            {
+              "text": "Previously resolved 1 similar bugs",
+              "feature": "similar_bug_hits",
+              "value": 1.0
+            },
+            {
+              "text": "Inactivity notice: last active 448 days ago",
+              "feature": "days_since_last_activity",
+              "value": 448.04991525028936
+            },
+            {
+              "text": "Lower current workload than median (34 open bugs)",
+              "feature": "open_bug_count",
+              "value": 34.0
+            },
+            {
+              "text": "Bug text aligns with developer expertise (similarity 0.04)",
+              "feature": "tfidf_sim",
+              "value": 0.04378529391289155
+            }
+          ]
+        }
+      ],
+      "similar_bugs": [
+        {
+          "bug_id": 9000036,
+          "similarity": 0.4926817945945449,
+          "assignee": "quinn.brown@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-08-22T18:24:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000078,
+          "similarity": 0.4926817945945449,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2024-04-11T19:06:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000120,
+          "similarity": 0.4926817945945449,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2022-07-21T16:39:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000162,
+          "similarity": 0.4926817945945449,
+          "assignee": "skyler.davis@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-08-24T03:53:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000204,
+          "similarity": 0.4926817945945449,
+          "assignee": "quinn.brown@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-11-26T15:35:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000246,
+          "similarity": 0.4926817945945449,
+          "assignee": "taylor.ross@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-05-01T03:07:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000288,
+          "similarity": 0.4926817945945449,
+          "assignee": "casey.kim@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2025-11-26T19:04:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000372,
+          "similarity": 0.4926817945945449,
+          "assignee": "riley.jones@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2023-03-02T08:31:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000414,
+          "similarity": 0.4926817945945449,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-03-20T13:26:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        },
+        {
+          "bug_id": 9000540,
+          "similarity": 0.4926817945945449,
+          "assignee": "drew.wilson@synthetic.example",
+          "resolution": "FIXED",
+          "resolved_at": "2021-01-24T21:06:00Z",
+          "component": "framework",
+          "product": "equinox",
+          "title": "crash while processing framework request"
+        }
+      ]
+    }
+  ]
+}

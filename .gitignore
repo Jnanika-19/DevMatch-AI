@@ -1,0 +1,102 @@
+# Python cache and test artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.pytest_tmp/
+.coverage
+htmlcov/
+.mypy_cache/
+.ruff_cache/
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Secrets and local environment
+.env
+.env.*
+!.env.example
+
+# Temporary files and logs
+*.tmp
+*.temp
+*.swp
+*.swo
+*~
+*.log
+
+# Python build artifacts
+build/
+dist/
+*.egg-info/
+
+# Frontend dependencies and build output
+frontend/node_modules/
+frontend/dist/
+
+# Model artifacts: ignore by default
+*.pkl
+*.joblib
+*.model
+*.safetensors
+*.onnx
+*.pt
+*.pth
+*.h5
+*.keras
+*.ckpt
+mlruns/
+checkpoints/
+
+# Include the selected production LinearSVC model
+!/models/
+!/models/jdt_phase4/
+!/models/jdt_phase4/combined_linear_svm.joblib
+
+# Ignore local database files
+*.sqlite
+*.sqlite3
+*.sqlite-shm
+*.sqlite-wal
+*.db
+data/bugwise.db
+
+# Ignore processed data by default
+/data/processed/*
+
+# Include the SBERT related-bug retrieval index
+!/data/processed/jdt_sbert_related/
+!/data/processed/jdt_sbert_related/**
+
+# Ignore raw datasets
+/data/raw/*
+!/data/raw/.gitkeep
+
+# Jupyter checkpoints
+.ipynb_checkpoints/
+
+# Required production JDT training history
+!/data/processed/jdt_known_entry_train.csv
+
+# Local debugging scripts (kept on the developer's computer)
+check_db.py
+frontend/check_emojis*.py
+frontend/src/check_lines.py
+
+# Old manual endpoint checks (maintained tests are under tests/)
+test_api_comprehensive.py
+test_api_ids.py
+test_api_proxy.py
+test_apis.py
+test_apis2.py
+test_frontend.py
+test_frontend_apis.py
+test_frontend_pages.py
+test_frontend_proxy.py
+test_login_page.py
+
+# Redundant handoff archive (individual files are retained)
+ml_model/exports/member3_handoff/*.zip

@@ -1,0 +1,11 @@
+# Member 1 — Literature Survey
+
+| Paper | Method | Dataset | Strength | Limitation | Gap addressed by BugWise |
+| --- | --- | --- | --- | --- | --- |
+| Anvik, Hiew & Murphy, “Who should fix this bug?” (ICSE 2006) | Supervised bug assignment / developer recommendation. | Open-source bug repositories, including Eclipse and Mozilla in the study context. | Established the practical bug triage recommendation problem. | Historical labels and changing developer availability can bias recommendations. | Adds explicit recency, workload, and evidence explanations. |
+| Cubranic & Murphy, “Automatic Bug Triage Using Text Categorization” (SEKE 2004) | Text categorization of bug reports to recommend assignees. | Open-source issue reports. | Demonstrated textual report content as a useful assignment signal. | Text alone omits component history and current capacity. | Combines TF-IDF similarity with expertise and workload signals. |
+| Xia et al., “DeepTriage: Exploring the Effectiveness of Deep Learning for Bug Triaging” (2018 preprint) | Neural text representation and classification for assignee prediction. | Chromium, Mozilla Core, and Mozilla Firefox bug reports. | Large-scale chronological bug triage benchmark. | Model complexity can reduce feature-level interpretability. | Provides numeric per-candidate evidence and a transparent scoring layer. |
+| DiStasi, “Improving Developer Profiling and Ranking to Enhance Bug Report Assignment” (RIT thesis, 2019) | Developer profiling and learning-to-rank features using report and code-change history. | More than 10,000 reports across six Java projects. | Connects developer history and ranking evidence. | Requires richer commit/file integration than a basic issue export provides. | Provides a modular place for commit/code-owner cold-start evidence. |
+| [PLACEHOLDER — surveyed paper 4: verify authors, title, venue, and method before submission.] | [PLACEHOLDER] | [PLACEHOLDER] | [PLACEHOLDER] | [PLACEHOLDER] | BugWise's recency-aware and explainable rank fusion. |
+
+The first four entries are included as a working survey. Verify the exact bibliographic details and add the fifth surveyed paper before final academic submission. The 2025 Eclipse dataset paper describes the dataset fields and collection method, rather than an assignment model, and is documented separately as a data source.

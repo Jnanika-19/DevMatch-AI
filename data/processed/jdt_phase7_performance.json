@@ -1,0 +1,10 @@
+{
+  "api_queries": 331,
+  "candidate_roster_size": 79,
+  "total_api_seconds": 214.02376620238647,
+  "mean_seconds_per_query": 0.6465974809739773,
+  "median_seconds_per_query": 0.6341527998447418,
+  "p95_seconds_per_query": 0.7641229999717325,
+  "maximum_seconds_per_query": 0.858215999789536,
+  "first_query_seconds_includes_cached_resource_load": 0.858215999789536
+}

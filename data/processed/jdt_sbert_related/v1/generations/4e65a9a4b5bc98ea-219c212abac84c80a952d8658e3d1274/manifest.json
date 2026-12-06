@@ -1,0 +1,11 @@
+{
+  "corpus_fingerprint": "4e65a9a4b5bc98eaecd05f55e9270270e3cc85afe871120eb028305485a7d0c9",
+  "created_at_utc": "2026-12-06T06:30:23.717296+00:00",
+  "embedding_dimensions": 384,
+  "embeddings_sha256": "64e0d14725b5edf5460f97566e4ea97eb7e47c72e86e64f81f3142a0d5d89a53",
+  "index_version": 1,
+  "metadata_sha256": "0ab6b828de803e8a86b10ba021e3e1c6be7b1604851d4acd3f26ed07a89cca83",
+  "model_name": "sentence-transformers/all-MiniLM-L6-v2",
+  "row_count": 1298,
+  "text_format": "title-description-component-v1"
+}

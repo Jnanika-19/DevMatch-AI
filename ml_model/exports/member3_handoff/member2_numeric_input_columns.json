@@ -1,0 +1,63 @@
+{
+  "numeric_input_columns": [
+    "historical_bug_count",
+    "historical_active_days",
+    "component_experience_count",
+    "component_experience_share",
+    "recent_activity_count_30d",
+    "recent_activity_count_90d",
+    "recent_activity_count_365d",
+    "recent_component_count_30d",
+    "recent_component_count_90d",
+    "recent_component_count_365d",
+    "days_since_last_activity",
+    "days_since_last_component",
+    "component_recency_score",
+    "similar_bug_count",
+    "similar_bug_similarity_sum",
+    "max_similar_bug_similarity",
+    "expertise_score",
+    "similarity_score",
+    "days_since_last_activity_missing",
+    "days_since_last_component_missing"
+  ],
+  "candidate_feature_columns": [
+    "historical_bug_count",
+    "historical_active_days",
+    "component_experience_count",
+    "component_experience_share",
+    "recent_activity_count_30d",
+    "recent_activity_count_90d",
+    "recent_activity_count_365d",
+    "recent_component_count_30d",
+    "recent_component_count_90d",
+    "recent_component_count_365d",
+    "days_since_last_activity",
+    "days_since_last_component",
+    "component_recency_score",
+    "similar_bug_count",
+    "similar_bug_similarity_sum",
+    "max_similar_bug_similarity",
+    "expertise_score",
+    "similarity_score"
+  ],
+  "bug_text_inputs": {
+    "title": "Training-only fitted word unigram/bigram TF-IDF vectorizer.",
+    "description": "Training-only fitted word unigram/bigram TF-IDF vectorizer."
+  },
+  "bug_metadata_input_columns": [
+    "product",
+    "component",
+    "severity",
+    "priority"
+  ],
+  "numeric_missing_indicators": [
+    "days_since_last_activity_missing",
+    "days_since_last_component_missing"
+  ],
+  "candidate_developer_id_is_predictive_input": false,
+  "target_developer_id_is_predictive_input": false,
+  "ground_truth_columns_are_exported_separately": true,
+  "decision_score": "Raw, uncalibrated LinearSVC decision_function margin.",
+  "test_labels_used_for_model_fit_or_tuning": false
+}
