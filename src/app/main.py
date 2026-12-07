@@ -548,19 +548,54 @@ class RequestAwareSessionMiddleware:
 async def lifespan(_app):
     db.init_db()
     _AUTH_SCHEMA_PATHS.add(Path(db.DB_PATH).resolve())
+
+    admin_hash = os.environ.get(
+        "DEVMATCH_ADMIN_PASSWORD_HASH", ""
+    ).strip()
+
+    if admin_hash:
+        admin_email = LOGIN_ACCOUNT_EMAIL.strip().casefold()
+
+        with db.connect() as connection:
+            connection.execute(
+                """
+                INSERT INTO auth_users
+                (name, email, password_hash, is_verified, is_admin, created_at)
+                VALUES (?, ?, ?, 1, 1, ?)
+                ON CONFLICT(email) DO UPDATE SET
+                    password_hash = excluded.password_hash,
+                    is_verified = 1,
+                    is_admin = 1
+                """,
+                (
+                    "Workspace administrator",
+                    admin_email,
+                    admin_hash,
+                    datetime.now(timezone.utc).isoformat(),
+                ),
+            )
+
+        logger.info("Configured workspace administrator synchronized.")
+    else:
+        logger.warning(
+            "DEVMATCH_ADMIN_PASSWORD_HASH is missing; "
+            "the configured bootstrap admin cannot sign in."
+        )
+
     if not _session_signing_is_configured():
-        logger.error("DEVMATCH_SESSION_SECRET is missing; sign-in and session creation are disabled.")
-    if not os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH"):
-        logger.warning("DEVMATCH_ADMIN_PASSWORD_HASH is missing; the configured bootstrap admin cannot sign in.")
+        logger.error(
+            "DEVMATCH_SESSION_SECRET is missing; "
+            "sign-in and session creation are disabled."
+        )
+
     if not email_otp.email_service_is_configured():
         logger.warning(
             "Email OTP delivery is unavailable. Configure DEVMATCH_SMTP_HOST, "
             "DEVMATCH_SMTP_PORT, DEVMATCH_SMTP_USERNAME, DEVMATCH_SMTP_PASSWORD, "
             "DEVMATCH_SMTP_USE_SSL, and DEVMATCH_EMAIL_FROM."
         )
+
     yield
-
-
 app = FastAPI(title="BugWise Developer Recommendation", version="1.0.0", lifespan=lifespan)
 app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(RequestAwareSessionMiddleware)
