@@ -310,7 +310,7 @@ async def _issue_otp(email: str, purpose: str, client_ip: str) -> None:
         raise HTTPException(status_code=503, detail=AUTH_CONFIGURATION_MESSAGE)
     if not email_otp.email_service_is_configured():
         logger.error(
-            "Email OTP delivery is not configured; required SMTP host and sender settings are missing."
+            "Email OTP delivery is not configured; RESEND_API_KEY and sender settings are missing."
         )
         raise HTTPException(
             status_code=503,
@@ -345,7 +345,9 @@ async def _issue_otp(email: str, purpose: str, client_ip: str) -> None:
         await run_in_threadpool(email_otp.send_otp_email, email, code, purpose)
     except email_otp.EmailServiceNotConfigured:
         _invalidate_otp(email, purpose, digest)
-        logger.error("Email OTP delivery is not configured; verify the SMTP environment configuration.")
+        logger.error(
+            "Email OTP delivery is not configured; verify the Resend environment configuration."
+        )
         raise HTTPException(
             status_code=503,
             detail="Email verification is temporarily unavailable. Please try again later.",
@@ -544,14 +546,13 @@ class RequestAwareSessionMiddleware:
         await session_middleware(scope, receive, send_with_security)
 
 
+
 @asynccontextmanager
 async def lifespan(_app):
     db.init_db()
     _AUTH_SCHEMA_PATHS.add(Path(db.DB_PATH).resolve())
 
-    admin_hash = os.environ.get(
-        "DEVMATCH_ADMIN_PASSWORD_HASH", ""
-    ).strip()
+    admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "").strip()
 
     if admin_hash:
         admin_email = LOGIN_ACCOUNT_EMAIL.strip().casefold()
@@ -590,12 +591,13 @@ async def lifespan(_app):
 
     if not email_otp.email_service_is_configured():
         logger.warning(
-            "Email OTP delivery is unavailable. Configure DEVMATCH_SMTP_HOST, "
-            "DEVMATCH_SMTP_PORT, DEVMATCH_SMTP_USERNAME, DEVMATCH_SMTP_PASSWORD, "
-            "DEVMATCH_SMTP_USE_SSL, and DEVMATCH_EMAIL_FROM."
+            "Email OTP delivery is unavailable. Configure RESEND_API_KEY "
+            "and, if using a custom sender, RESEND_FROM_EMAIL."
         )
 
     yield
+
+
 app = FastAPI(title="BugWise Developer Recommendation", version="1.0.0", lifespan=lifespan)
 app.add_middleware(AuthenticationMiddleware)
 app.add_middleware(RequestAwareSessionMiddleware)
