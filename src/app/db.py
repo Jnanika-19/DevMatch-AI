@@ -82,6 +82,22 @@ CREATE INDEX IF NOT EXISTS idx_recs_bug ON recommendations(bug_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_recommendation ON feedback(recommendation_id, created_at);
 """
 
+_AUTH_EMAIL_TOKENS_TABLE = """
+CREATE TABLE IF NOT EXISTS auth_email_tokens (
+  token_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES auth_users(user_id) ON DELETE CASCADE,
+  purpose TEXT NOT NULL CHECK(purpose IN ('email_verification', 'password_reset')),
+  token_digest TEXT NOT NULL UNIQUE,
+  created_at INTEGER NOT NULL,
+  expires_at INTEGER NOT NULL,
+  consumed_at INTEGER NULL
+)
+"""
+_AUTH_EMAIL_TOKENS_INDEX = """
+CREATE INDEX IF NOT EXISTS idx_auth_email_tokens_user_purpose_expiry
+ON auth_email_tokens(user_id, purpose, expires_at)
+"""
+
 
 def connect(path: str | Path | None = None) -> sqlite3.Connection:
     target = Path(path) if path else DB_PATH
@@ -92,6 +108,19 @@ def connect(path: str | Path | None = None) -> sqlite3.Connection:
     return connection
 
 
+def _migrate_auth_email_tokens(connection: sqlite3.Connection) -> None:
+    connection.execute("BEGIN IMMEDIATE")
+    try:
+        connection.execute(_AUTH_EMAIL_TOKENS_TABLE)
+        connection.execute(_AUTH_EMAIL_TOKENS_INDEX)
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+    else:
+        connection.commit()
+
+
 def init_db(path: str | Path | None = None) -> None:
     with connect(path) as connection:
         connection.executescript(SCHEMA)
+        _migrate_auth_email_tokens(connection)
