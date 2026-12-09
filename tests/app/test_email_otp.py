@@ -1,10 +1,12 @@
+import json
+
+import pytest
+
 from src.app import email_otp
 
 
-class SMTPStub:
-    def __init__(self):
-        self.message = None
-        self.started_tls = False
+class ResendResponse:
+    status = 201
 
     def __enter__(self):
         return self
@@ -12,32 +14,65 @@ class SMTPStub:
     def __exit__(self, *args):
         return False
 
-    def starttls(self, context):
-        self.started_tls = context is not None
 
-    def login(self, username, password):
-        self.credentials = (username, password)
+@pytest.mark.parametrize(
+    ("sender", "expected_subject", "expected_body_text"),
+    [
+        (
+            email_otp.send_verification_link_email,
+            "Verify your DevMatch AI email",
+            "verify your email address",
+        ),
+        (
+            email_otp.send_password_reset_link_email,
+            "Reset your DevMatch AI password",
+            "reset your password",
+        ),
+    ],
+)
+def test_link_email_uses_resend_without_logging_token(
+    monkeypatch,
+    caplog,
+    sender,
+    expected_subject,
+    expected_body_text,
+):
+    monkeypatch.setenv("RESEND_API_KEY", "test-only-resend-key")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "noreply@example.test")
+    captured = {}
 
-    def send_message(self, message):
-        self.message = message
-        return {}
+    def capture_request(request, timeout):
+        captured["request"] = request
+        captured["timeout"] = timeout
+        return ResendResponse()
+
+    monkeypatch.setattr(email_otp, "urlopen", capture_request)
+    test_link = "https://devmatch.example.test/login#one-time-test-token"
+
+    sender("user@example.test", test_link)
+
+    request = captured["request"]
+    payload = json.loads(request.data.decode("utf-8"))
+    assert captured["timeout"] == 15
+    assert request.full_url == email_otp.RESEND_API_URL
+    assert payload["to"] == ["user@example.test"]
+    assert payload["subject"] == expected_subject
+    assert expected_body_text in payload["text"]
+    assert test_link in payload["text"]
+    assert "one-time-test-token" not in caplog.text
 
 
-def test_send_otp_email_uses_configured_smtp_without_logging_code(monkeypatch, caplog):
-    monkeypatch.setenv("DEVMATCH_SMTP_HOST", "smtp.example.test")
-    monkeypatch.setenv("DEVMATCH_SMTP_PORT", "587")
-    monkeypatch.setenv("DEVMATCH_SMTP_USERNAME", "smtp-user")
-    monkeypatch.setenv("DEVMATCH_SMTP_PASSWORD", "test-only-password")
-    monkeypatch.setenv("DEVMATCH_SMTP_USE_SSL", "false")
-    monkeypatch.setenv("DEVMATCH_EMAIL_FROM", "noreply@example.test")
-    smtp = SMTPStub()
-    monkeypatch.setattr(email_otp.smtplib, "SMTP", lambda *args, **kwargs: smtp)
+def test_legacy_otp_email_still_uses_resend_during_transition(monkeypatch):
+    monkeypatch.setenv("RESEND_API_KEY", "test-only-resend-key")
+    monkeypatch.setenv("RESEND_FROM_EMAIL", "noreply@example.test")
+    captured = {}
 
+    def capture_request(request, timeout):
+        captured["payload"] = json.loads(request.data.decode("utf-8"))
+        return ResendResponse()
+
+    monkeypatch.setattr(email_otp, "urlopen", capture_request)
     email_otp.send_otp_email("user@example.test", "123456", "email_verification")
 
-    assert smtp.started_tls
-    assert smtp.credentials == ("smtp-user", "test-only-password")
-    assert smtp.message["To"] == "user@example.test"
-    assert "123456" in smtp.message.get_content()
-    assert "Verify your DevMatch AI email" == smtp.message["Subject"]
-    assert "123456" not in caplog.text
+    assert captured["payload"]["subject"] == "Verify your DevMatch AI email"
+    assert "123456" in captured["payload"]["text"]

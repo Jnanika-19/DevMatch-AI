@@ -1,5 +1,5 @@
 
-"""Resend HTTPS API delivery for one-time authentication codes."""
+"""Resend HTTPS delivery for authentication email."""
 
 from __future__ import annotations
 
@@ -40,24 +40,8 @@ def email_service_is_configured() -> bool:
     return True
 
 
-def send_otp_email(recipient: str, code: str, purpose: str) -> None:
+def _send_email(recipient: str, subject: str, text_body: str) -> None:
     settings = _resend_settings()
-
-    if purpose == "email_verification":
-        subject = "Verify your DevMatch AI email"
-        purpose_text = "verify your email address"
-    elif purpose == "password_reset":
-        subject = "Your DevMatch AI password reset code"
-        purpose_text = "reset your password"
-    else:
-        raise ValueError("Unsupported OTP email purpose.")
-
-    text_body = (
-        f"Use this code to {purpose_text}: {code}\n\n"
-        "The code expires in 8 minutes. If you did not request it, "
-        "you can ignore this email."
-    )
-
     payload = {
         "from": settings["sender"],
         "to": [recipient],
@@ -88,3 +72,43 @@ def send_otp_email(recipient: str, code: str, purpose: str) -> None:
         ) from None
     except (URLError, TimeoutError, OSError, ValueError) as error:
         raise EmailDeliveryFailed(type(error).__name__) from None
+
+
+def send_verification_link_email(recipient: str, verification_url: str) -> None:
+    subject = "Verify your DevMatch AI email"
+    text_body = (
+        "Use this one-time link to verify your email address:\n\n"
+        f"{verification_url}\n\n"
+        "The link expires in 24 hours. If you did not create an account, "
+        "you can ignore this email."
+    )
+    _send_email(recipient, subject, text_body)
+
+
+def send_password_reset_link_email(recipient: str, reset_url: str) -> None:
+    subject = "Reset your DevMatch AI password"
+    text_body = (
+        "Use this one-time link to reset your password:\n\n"
+        f"{reset_url}\n\n"
+        "The link expires in 30 minutes. If you did not request a reset, "
+        "you can ignore this email."
+    )
+    _send_email(recipient, subject, text_body)
+
+
+def send_otp_email(recipient: str, code: str, purpose: str) -> None:
+    if purpose == "email_verification":
+        subject = "Verify your DevMatch AI email"
+        purpose_text = "verify your email address"
+    elif purpose == "password_reset":
+        subject = "Your DevMatch AI password reset code"
+        purpose_text = "reset your password"
+    else:
+        raise ValueError("Unsupported OTP email purpose.")
+
+    text_body = (
+        f"Use this code to {purpose_text}: {code}\n\n"
+        "The code expires in 8 minutes. If you did not request it, "
+        "you can ignore this email."
+    )
+    _send_email(recipient, subject, text_body)

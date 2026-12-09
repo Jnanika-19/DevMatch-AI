@@ -105,14 +105,6 @@ button { -webkit-tap-highlight-color: transparent; }
 .auth-switch .text-link { margin-left: 3px; }
 .back-link { display: inline-flex; margin: 0 0 22px; }
 .password-guidance { color: var(--login-muted); font-size: 11px; line-height: 1.5; }
-.otp-address { margin: -14px 0 20px; color: var(--login-muted); font-size: 12px; overflow-wrap: anywhere; }
-.otp-address strong { color: var(--login-ink); }
-.otp-input { font-size: 20px !important; font-variant-numeric: tabular-nums; letter-spacing: .4em; text-align: center; }
-.otp-countdown { margin: 0; color: var(--login-muted); font-size: 11px; text-align: center; }
-.otp-actions { display: grid; justify-items: center; gap: 14px; }
-.otp-actions .login-submit { grid-row: 1; }
-.otp-actions .text-link { grid-row: 2; }
-.otp-actions .text-link:disabled { cursor: not-allowed; opacity: .55; text-decoration: none; }
 .auth-success { align-self: center; text-align: center; }
 .auth-success .login-context { margin-bottom: 24px; }
 .success-mark { display: grid; width: 52px; height: 52px; margin: 0 auto 18px; place-items: center; border-radius: 50%; background: #e9ebff; color: var(--login-accent); font-size: 26px; font-weight: 700; }

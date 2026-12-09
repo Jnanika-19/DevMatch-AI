@@ -108,3 +108,50 @@ def test_create_auth_token_propagates_unknown_user_foreign_key_failure(token_dat
 
     with pytest.raises(sqlite3.IntegrityError):
         auth_tokens.create_auth_token(99_999, "email_verification", db_path=path)
+
+
+def test_create_auth_token_invalidates_previous_token_for_same_purpose(token_database):
+    path, user_id = token_database
+    previous = auth_tokens.create_auth_token(
+        user_id,
+        "password_reset",
+        db_path=path,
+    )
+    replacement = auth_tokens.create_auth_token(
+        user_id,
+        "password_reset",
+        db_path=path,
+    )
+
+    with pytest.raises(auth_tokens.InvalidAuthToken):
+        auth_tokens.consume_auth_token(previous, "password_reset", db_path=path)
+    assert auth_tokens.consume_auth_token(
+        replacement,
+        "password_reset",
+        db_path=path,
+    ) == user_id
+
+
+def test_creating_token_does_not_invalidate_other_purpose(token_database):
+    path, user_id = token_database
+    verification = auth_tokens.create_auth_token(
+        user_id,
+        "email_verification",
+        db_path=path,
+    )
+    reset = auth_tokens.create_auth_token(
+        user_id,
+        "password_reset",
+        db_path=path,
+    )
+
+    assert auth_tokens.consume_auth_token(
+        verification,
+        "email_verification",
+        db_path=path,
+    ) == user_id
+    assert auth_tokens.consume_auth_token(
+        reset,
+        "password_reset",
+        db_path=path,
+    ) == user_id

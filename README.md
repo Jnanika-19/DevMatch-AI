@@ -428,23 +428,22 @@ process environment variables and does not automatically load `.env` files.
 
 New accounts are stored in the existing SQLite database and remain unable to
 sign in until their email address is verified. Registration and password
-recovery send six-digit codes through SMTP. Configure the following environment
-variables in the backend process; do not put their values in `config.yaml` or
-commit them:
+recovery send one-time links through the existing Resend HTTP API. Configure
+these variables in the backend process; do not put real values in
+`config.yaml` or commit them:
 
-- `DEVMATCH_SMTP_HOST`
-- `DEVMATCH_SMTP_PORT` (defaults to `587`)
-- `DEVMATCH_SMTP_USERNAME` and `DEVMATCH_SMTP_PASSWORD` (both may be empty when
-  the provider does not require authentication)
-- `DEVMATCH_SMTP_USE_SSL` (`true` for implicit TLS; otherwise STARTTLS is used)
-- `DEVMATCH_EMAIL_FROM`
+- `DEVMATCH_PUBLIC_BASE_URL` — canonical application origin used to construct
+  links (HTTPS in production; localhost HTTP is allowed for development).
+  Links are never built from request Host headers.
+- `RESEND_API_KEY`
+- `RESEND_FROM_EMAIL`
 
-If these values are absent or delivery fails, the app does not claim that a
-code was sent. The server logs a configuration or delivery diagnostic without
-logging the code. Codes are stored as keyed hashes, expire after eight minutes,
-can be attempted at most five times, and are subject to resend and per-IP
-request limits. No OTP delivery has been verified against a live provider
-unless a real SMTP configuration is supplied and exercised.
+Verification links expire after 24 hours; password-reset links expire after
+30 minutes. Only SHA-256 token digests are stored in SQLite, and tokens or
+token-bearing links are not logged. The legacy OTP endpoints and tables remain
+temporarily for compatibility; new registration and recovery requests use
+links. The existing React login page still needs a separate update to consume
+the link fragments and call the new routes.
 
 To build the frontend from its directory:
 

@@ -40,7 +40,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from starlette.concurrency import run_in_threadpool
 from fastapi.staticfiles import StaticFiles
 
-from src.app import db
+from src.app import auth_tokens, db
 from src.app import email_otp
 from src.app.jdt_adapter import JdtBugRequest, recommend_jdt
 from src.app.jdt_registry import JdtDeveloperProfile, JdtRegistryError, load_default_jdt_registry
@@ -86,9 +86,11 @@ PUBLIC_AUTH_API_PATHS = {
     "/api/auth/register",
     "/api/auth/send-verification-otp",
     "/api/auth/verify-email-otp",
+    "/api/auth/verify-email-link",
     "/api/auth/forgot-password",
     "/api/auth/verify-reset-otp",
     "/api/auth/reset-password",
+    "/api/auth/reset-password-link",
 }
 PUBLIC_AUTH_PATHS = {
     "/auth/google/login",
@@ -134,6 +136,33 @@ def _google_oauth_settings() -> tuple[str, str, str]:
     ):
         raise ValueError("Google Sign-In callback must use HTTPS outside localhost.")
     return client_id, client_secret, redirect_uri
+
+
+def _public_application_base_url() -> str:
+    value = os.environ.get("DEVMATCH_PUBLIC_BASE_URL", "").strip()
+    try:
+        parsed = urlsplit(value)
+        hostname = parsed.hostname
+        port = parsed.port
+    except ValueError as error:
+        raise ValueError("The canonical public application URL is invalid.") from error
+
+    if (
+        not value
+        or not hostname
+        or parsed.username
+        or parsed.password
+        or port == 0
+        or parsed.query
+        or parsed.fragment
+        or parsed.path not in {"", "/"}
+    ):
+        raise ValueError("The canonical public application URL is invalid.")
+    if parsed.scheme != "https" and not (
+        parsed.scheme == "http" and hostname.lower() in {"127.0.0.1", "localhost", "::1"}
+    ):
+        raise ValueError("The canonical public application URL must use HTTPS.")
+    return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
 
 
 def _google_frontend_origin(request: Request) -> str:
@@ -359,6 +388,33 @@ async def _issue_otp(email: str, purpose: str, client_ip: str) -> None:
             status_code=503,
             detail="We could not send your email code. Please try again later.",
         ) from None
+
+
+async def _issue_auth_email_link(
+    email: str,
+    user_id: int,
+    purpose: auth_tokens.AuthTokenPurpose,
+    client_ip: str,
+) -> None:
+    if not email_otp.email_service_is_configured():
+        raise email_otp.EmailServiceNotConfigured
+
+    base_url = _public_application_base_url()
+    with db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        _record_otp_request(connection, purpose, client_ip, int(time.time()))
+    token = auth_tokens.create_auth_token(user_id, purpose)
+    if purpose == "email_verification":
+        link = f"{base_url}/login#verify-email={token}"
+        sender = email_otp.send_verification_link_email
+    else:
+        link = f"{base_url}/login#reset-password={token}"
+        sender = email_otp.send_password_reset_link_email
+    try:
+        await run_in_threadpool(sender, email, link)
+    except (email_otp.EmailServiceNotConfigured, email_otp.EmailDeliveryFailed):
+        auth_tokens.invalidate_auth_token(token, purpose)
+        raise
 
 
 def _invalidate_otp(email: str, purpose: str, digest: str) -> None:
@@ -902,31 +958,44 @@ async def register_account(request: Request):
 
     _ensure_auth_schema()
     reserved_admin_email = LOGIN_ACCOUNT_EMAIL.strip().casefold()
-    can_send_verification = False
+    verification_user_id = None
     with db.connect() as connection:
         existing = connection.execute(
             "SELECT user_id, is_verified FROM auth_users WHERE email = ?",
             (email,),
         ).fetchone()
         if email != reserved_admin_email and (existing is None or not bool(existing["is_verified"])):
-            can_send_verification = True
             if existing is None:
                 password_hash = _hash_password(password)
-                connection.execute(
+                cursor = connection.execute(
                     "INSERT INTO auth_users (name, email, password_hash, is_verified, is_admin, created_at) "
                     "VALUES (?, ?, ?, 0, 0, ?)",
                     (name.strip(), email, password_hash, datetime.now(timezone.utc).isoformat()),
                 )
+                verification_user_id = int(cursor.lastrowid)
+            else:
+                verification_user_id = int(existing["user_id"])
 
-    if can_send_verification:
+    if verification_user_id is not None:
         try:
-            await _issue_otp(email, "email_verification", _client_ip(request))
+            await _issue_auth_email_link(
+                email,
+                verification_user_id,
+                "email_verification",
+                _client_ip(request),
+            )
+        except email_otp.EmailServiceNotConfigured:
+            logger.warning("Verification-link email service is not configured.")
+        except email_otp.EmailDeliveryFailed as error:
+            logger.warning("Verification-link email delivery failed (%s).", str(error))
         except HTTPException as error:
-            logger.warning("Account registration OTP request could not be completed (status=%s).", error.status_code)
+            logger.warning("Verification-link request could not be completed (status=%s).", error.status_code)
+        except ValueError:
+            logger.error("DEVMATCH_PUBLIC_BASE_URL is missing or invalid.")
     return JSONResponse(
         {
-            "detail": "If this address is eligible and email delivery succeeds, a verification code will arrive.",
-            "expires_in_seconds": OTP_LIFETIME_SECONDS,
+            "detail": "If this address is eligible, a verification link may be sent.",
+            "expires_in_seconds": auth_tokens.EMAIL_VERIFICATION_TOKEN_TTL_SECONDS,
             "resend_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         },
         status_code=202,
@@ -996,11 +1065,12 @@ async def forgot_password(request: Request):
     if not _session_signing_is_configured():
         logger.error("Password recovery unavailable because DEVMATCH_SESSION_SECRET is missing.")
         return JSONResponse(
-            {"detail": "If an account exists, a reset code may be sent when email delivery is available."},
+            {"detail": "If an account exists, a password-reset link may be sent."},
             status_code=202,
         )
 
     _ensure_auth_schema()
+    reset_user_id = None
     with db.connect() as connection:
         account = connection.execute(
             "SELECT user_id, is_verified FROM auth_users WHERE email = ?",
@@ -1023,20 +1093,65 @@ async def forgot_password(request: Request):
                 (email,),
             ).fetchone()
         eligible = account is not None and bool(account["is_verified"])
+        if eligible:
+            reset_user_id = int(account["user_id"])
 
-    if eligible:
+    if reset_user_id is not None:
         try:
-            await _issue_otp(email, "password_reset", _client_ip(request))
+            await _issue_auth_email_link(
+                email,
+                reset_user_id,
+                "password_reset",
+                _client_ip(request),
+            )
+        except email_otp.EmailServiceNotConfigured:
+            logger.warning("Password-reset email service is not configured.")
+        except email_otp.EmailDeliveryFailed as error:
+            logger.warning("Password-reset email delivery failed (%s).", str(error))
         except HTTPException as error:
-            logger.warning("Password reset OTP request could not be completed (status=%s).", error.status_code)
+            logger.warning("Password-reset request could not be completed (status=%s).", error.status_code)
+        except ValueError:
+            logger.error("DEVMATCH_PUBLIC_BASE_URL is missing or invalid.")
     return JSONResponse(
         {
-            "detail": "If an account exists, a reset code may be sent when email delivery is available.",
-            "expires_in_seconds": OTP_LIFETIME_SECONDS,
+            "detail": "If an account exists, a password-reset link may be sent.",
+            "expires_in_seconds": auth_tokens.PASSWORD_RESET_TOKEN_TTL_SECONDS,
             "resend_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         },
         status_code=202,
     )
+
+
+@app.post("/api/auth/verify-email-link")
+async def verify_email_link(request: Request):
+    payload = await _read_json_object(request)
+    if not _session_signing_is_configured():
+        raise HTTPException(status_code=503, detail=AUTH_CONFIGURATION_MESSAGE)
+    _ensure_auth_schema()
+    try:
+        with db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            user_id = auth_tokens.consume_auth_token_in_transaction(
+                connection,
+                payload.get("token"),
+                "email_verification",
+            )
+            cursor = connection.execute(
+                "UPDATE auth_users SET is_verified = 1 WHERE user_id = ?",
+                (user_id,),
+            )
+            if cursor.rowcount != 1:
+                raise HTTPException(
+                    status_code=400,
+                    detail="This verification link is invalid or has expired.",
+                )
+    except auth_tokens.InvalidAuthToken as error:
+        raise HTTPException(
+            status_code=400,
+            detail="This verification link is invalid or has expired.",
+        ) from error
+
+    return {"detail": "Email verified. You can now sign in."}
 
 
 @app.post("/api/auth/verify-reset-otp")
@@ -1088,6 +1203,7 @@ async def reset_password(request: Request):
     _ensure_auth_schema()
     new_hash = _hash_password(password)
     with db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
         account = connection.execute(
             "SELECT email FROM auth_users WHERE user_id = ? AND is_verified = 1",
             (user_id,),
@@ -1099,8 +1215,68 @@ async def reset_password(request: Request):
             "UPDATE auth_users SET password_hash = ? WHERE user_id = ?",
             (new_hash, user_id),
         )
+        auth_tokens.invalidate_auth_tokens_in_transaction(
+            connection,
+            user_id,
+            "password_reset",
+        )
         connection.execute("DELETE FROM auth_otp_challenges WHERE email = ?", (str(account["email"]),))
     request.session.clear()
+    return {"detail": "Your password was reset. You can now sign in."}
+
+
+@app.post("/api/auth/reset-password-link")
+async def reset_password_link(request: Request):
+    payload = await _read_json_object(request)
+    password = payload.get("password")
+    confirmation = payload.get("confirm_password")
+    password_error = _password_validation_error(password)
+    if password_error:
+        raise HTTPException(status_code=422, detail=password_error)
+    if not isinstance(confirmation, str) or not hmac.compare_digest(password, confirmation):
+        raise HTTPException(status_code=422, detail="The passwords do not match.")
+    if not _session_signing_is_configured():
+        raise HTTPException(status_code=503, detail=AUTH_CONFIGURATION_MESSAGE)
+
+    _ensure_auth_schema()
+    try:
+        new_hash = _hash_password(password)
+        with db.connect() as connection:
+            connection.execute("BEGIN IMMEDIATE")
+            user_id = auth_tokens.consume_auth_token_in_transaction(
+                connection,
+                payload.get("token"),
+                "password_reset",
+            )
+            account = connection.execute(
+                "SELECT email FROM auth_users WHERE user_id = ? AND is_verified = 1",
+                (user_id,),
+            ).fetchone()
+            if account is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail="This password-reset link is invalid or has expired.",
+                )
+            connection.execute(
+                "UPDATE auth_users SET password_hash = ? WHERE user_id = ?",
+                (new_hash, user_id),
+            )
+            auth_tokens.invalidate_auth_tokens_in_transaction(
+                connection,
+                user_id,
+                "password_reset",
+            )
+            connection.execute(
+                "DELETE FROM auth_otp_challenges "
+                "WHERE email = ? AND purpose = 'password_reset'",
+                (str(account["email"]),),
+            )
+    except auth_tokens.InvalidAuthToken as error:
+        raise HTTPException(
+            status_code=400,
+            detail="This password-reset link is invalid or has expired.",
+        ) from error
+
     return {"detail": "Your password was reset. You can now sign in."}
 
 

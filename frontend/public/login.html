@@ -73,7 +73,7 @@
           <section class="auth-screen" data-screen="register" aria-labelledby="register-heading" hidden>
             <button class="back-link" type="button" data-screen-link="login">← Back to sign in</button>
             <h2 id="register-heading">Create your account</h2>
-            <p class="login-context">Verify your email to activate your workspace account.</p>
+            <p class="login-context">We’ll email you a secure link to verify your address.</p>
             <form id="register-form" class="login-form">
               <div class="login-field">
                 <label for="register-name">Full name</label>
@@ -108,44 +108,25 @@
                   </button>
                 </div>
               </div>
-              <button class="login-submit" type="submit">Continue with email verification</button>
+              <button class="login-submit" type="submit">Create account</button>
             </form>
           </section>
 
           <section class="auth-screen" data-screen="forgot" aria-labelledby="forgot-heading" hidden>
             <button class="back-link" type="button" data-screen-link="login">← Back to sign in</button>
             <h2 id="forgot-heading">Reset your password</h2>
-            <p class="login-context">Enter your account email. If it can be recovered, we’ll send a verification code.</p>
+            <p class="login-context">Enter your account email. If it is eligible, a password-reset link may be sent.</p>
             <form id="forgot-form" class="login-form">
               <div class="login-field">
                 <label for="forgot-email">Email address</label>
                 <input id="forgot-email" name="email" type="email" autocomplete="email" placeholder="you@company.com" required/>
               </div>
-              <button class="login-submit" type="submit">Send verification code</button>
-            </form>
-          </section>
-
-          <section class="auth-screen" data-screen="otp" aria-labelledby="otp-heading" hidden>
-            <button class="back-link" type="button" data-screen-link="otp-back">← Back</button>
-            <h2 id="otp-heading">Check your email</h2>
-            <p id="otp-instructions" class="login-context"></p>
-            <p class="otp-address">Verification code for <strong id="otp-destination"></strong></p>
-            <form id="otp-form" class="login-form">
-              <div class="login-field">
-                <label for="otp-code">6-digit verification code</label>
-                <input id="otp-code" name="otp" class="otp-input" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" aria-describedby="otp-help" required/>
-                <small id="otp-help" class="password-guidance">Codes expire after 8 minutes. Check your spam folder if needed.</small>
-              </div>
-              <p class="otp-countdown" id="otp-countdown" aria-live="polite"></p>
-              <div class="otp-actions">
-                <button class="text-link" type="button" id="resend-otp" disabled>Resend code</button>
-                <button class="login-submit" id="verify-otp-button" type="submit">Verify code</button>
-              </div>
+              <button class="login-submit" type="submit">Send reset link</button>
             </form>
           </section>
 
           <section class="auth-screen" data-screen="reset" aria-labelledby="reset-heading" hidden>
-            <button class="back-link" type="button" data-screen-link="otp">← Back to code</button>
+            <button class="back-link" type="button" data-screen-link="login">← Back to sign in</button>
             <h2 id="reset-heading">Create a new password</h2>
             <p class="login-context">Choose a strong password for your account.</p>
             <form id="reset-form" class="login-form">
@@ -178,7 +159,7 @@
             </form>
           </section>
 
-          <section class="auth-screen auth-success" data-screen="success" aria-labelledby="success-heading" hidden>
+          <section class="auth-screen auth-success" data-screen="success" aria-labelledby="success-heading" aria-live="polite" hidden>
             <div class="success-mark" aria-hidden="true">✓</div>
             <h2 id="success-heading">You're all set</h2>
             <p id="success-message" class="login-context"></p>

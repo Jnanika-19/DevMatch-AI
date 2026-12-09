@@ -3,19 +3,10 @@
   const screens = Array.from(document.querySelectorAll("[data-screen]"));
   const loginForm = document.getElementById("login-form");
   const loginEmail = document.getElementById("login-email");
-  const otpCode = document.getElementById("otp-code");
-  const resendButton = document.getElementById("resend-otp");
-  const countdown = document.getElementById("otp-countdown");
-  const otpInstructions = document.getElementById("otp-instructions");
   const expiredConfigurationNotice = feedback.textContent.trim();
   const configurationUnavailable = expiredConfigurationNotice.startsWith("Sign-in is temporarily unavailable.");
   let activeScreen = "login";
-  let otpPurpose = "email_verification";
-  let otpEmail = "";
-  let otpReturnScreen = "register";
-  let resendAfter = 0;
-  let expiresAt = 0;
-  let countdownTimer = null;
+  let resetToken = null;
 
   function showFeedback(message, kind = "error") {
     feedback.textContent = message;
@@ -35,16 +26,6 @@
   function showScreen(name) {
     activeScreen = name;
     screens.forEach(screen => { screen.hidden = screen.dataset.screen !== name; });
-    if (name !== "otp" && countdownTimer !== null) {
-      window.clearInterval(countdownTimer);
-      countdownTimer = null;
-    }
-    if (name === "otp") {
-      otpCode.value = "";
-      otpCode.disabled = false;
-      document.getElementById("verify-otp-button").disabled = false;
-      window.setTimeout(() => otpCode.focus(), 0);
-    }
     restoreConfigurationNotice();
   }
 
@@ -82,49 +63,6 @@
     submit.disabled = false;
   }
 
-  function startCountdown(expiresIn, resendIn) {
-    if (countdownTimer !== null) window.clearInterval(countdownTimer);
-    const now = Date.now();
-    expiresAt = now + Math.max(0, expiresIn) * 1000;
-    resendAfter = now + Math.max(0, resendIn) * 1000;
-    const update = () => {
-      const current = Date.now();
-      const resendSeconds = Math.max(0, Math.ceil((resendAfter - current) / 1000));
-      const expirySeconds = Math.max(0, Math.ceil((expiresAt - current) / 1000));
-      resendButton.disabled = resendSeconds > 0;
-      if (expirySeconds === 0) {
-        otpCode.disabled = true;
-        document.getElementById("verify-otp-button").disabled = true;
-        countdown.textContent = "This code has expired. Request a new one.";
-      } else {
-        const format = seconds => `${String(Math.floor(seconds / 60)).padStart(2, "0")}:${String(seconds % 60).padStart(2, "0")}`;
-        countdown.textContent = resendSeconds > 0
-          ? `Resend available in ${format(resendSeconds)} · Code expires in ${format(expirySeconds)}`
-          : `Code expires in ${format(expirySeconds)}`;
-      }
-      if (expirySeconds === 0 && resendSeconds === 0) {
-        window.clearInterval(countdownTimer);
-        countdownTimer = null;
-      }
-    };
-    update();
-    countdownTimer = window.setInterval(update, 1000);
-  }
-
-  function beginOtp(purpose, email, response, returnScreen) {
-    otpPurpose = purpose;
-    otpEmail = email;
-    otpReturnScreen = returnScreen;
-    const destination = document.getElementById("otp-destination");
-    destination.textContent = email;
-    otpInstructions.textContent = purpose === "email_verification"
-      ? "If this address can be registered, a verification code will be sent to:"
-      : "If an account exists, a reset code may be sent to:";
-    showScreen("otp");
-    showFeedback(response.detail || "Check your inbox if email delivery is available.", "success");
-    startCountdown(response.expires_in_seconds || 480, response.resend_after_seconds || 60);
-  }
-
   function passwordError(password) {
     if (password.length < 12 || password.length > 256) return "Use a password between 12 and 256 characters.";
     const kinds = [
@@ -154,12 +92,7 @@
 
     const link = event.target.closest("[data-screen-link]");
     if (!link) return;
-    const target = link.dataset.screenLink;
-    if (target === "otp-back") {
-      showScreen(otpReturnScreen);
-    } else {
-      showScreen(target);
-    }
+    showScreen(link.dataset.screenLink);
   });
 
   loginForm.addEventListener("submit", async event => {
@@ -193,16 +126,19 @@
       showFeedback(validationMessage);
       return;
     }
-    setFormBusy(form, true, "Sending verification code…");
+    setFormBusy(form, true, "Sending verification link…");
     showFeedback("");
     try {
-      const response = await postJson("/api/auth/register", {
+      await postJson("/api/auth/register", {
         name: form.elements.name.value,
         email: form.elements.email.value,
         password,
         confirm_password: form.elements.confirm_password.value,
       });
-      beginOtp("email_verification", form.elements.email.value.trim(), response, "register");
+      document.getElementById("success-heading").textContent = "Check your email";
+      document.getElementById("success-message").textContent =
+        "If this address can be registered, a verification link may be sent. Check your inbox and spam folder.";
+      showScreen("success");
     } catch (error) {
       showFeedback(error.message);
     } finally {
@@ -213,66 +149,19 @@
   document.getElementById("forgot-form").addEventListener("submit", async event => {
     event.preventDefault();
     const form = event.currentTarget;
-    setFormBusy(form, true, "Requesting code…");
+    setFormBusy(form, true, "Requesting reset link…");
     showFeedback("");
     try {
-      const response = await postJson("/api/auth/forgot-password", { email: form.elements.email.value });
-      beginOtp("password_reset", form.elements.email.value.trim(), response, "forgot");
+      await postJson("/api/auth/forgot-password", { email: form.elements.email.value });
+      document.getElementById("success-heading").textContent = "Check your email";
+      document.getElementById("success-message").textContent =
+        "If the account is eligible, a password-reset link may be sent. Check your inbox and spam folder.";
+      showScreen("success");
     } catch (error) {
       showFeedback(error.message);
     } finally {
       setFormBusy(form, false);
     }
-  });
-
-  document.getElementById("otp-form").addEventListener("submit", async event => {
-    event.preventDefault();
-    const form = event.currentTarget;
-    const endpoint = otpPurpose === "email_verification"
-      ? "/api/auth/verify-email-otp"
-      : "/api/auth/verify-reset-otp";
-    setFormBusy(form, true, "Verifying…");
-    showFeedback("");
-    try {
-      const response = await postJson(endpoint, { email: otpEmail, otp: form.elements.otp.value });
-      if (otpPurpose === "email_verification") {
-        document.getElementById("success-heading").textContent = "Email verified";
-        document.getElementById("success-message").textContent = response.detail;
-        showScreen("success");
-      } else {
-        showScreen("reset");
-        document.getElementById("reset-password").focus();
-      }
-      showFeedback(response.detail, "success");
-    } catch (error) {
-      showFeedback(error.message);
-    } finally {
-      setFormBusy(form, false);
-      if (activeScreen === "otp") {
-        document.getElementById("verify-otp-button").disabled = Date.now() >= expiresAt;
-      }
-    }
-  });
-
-  document.getElementById("resend-otp").addEventListener("click", async event => {
-    const button = event.currentTarget;
-    button.disabled = true;
-    showFeedback("");
-    const endpoint = otpPurpose === "email_verification"
-      ? "/api/auth/send-verification-otp"
-      : "/api/auth/forgot-password";
-    try {
-      const response = await postJson(endpoint, { email: otpEmail });
-      showFeedback(response.detail, "success");
-      startCountdown(response.expires_in_seconds || 480, response.resend_after_seconds || 60);
-    } catch (error) {
-      showFeedback(error.message);
-      startCountdown(60, 60);
-    }
-  });
-
-  otpCode.addEventListener("input", () => {
-    otpCode.value = otpCode.value.replace(/\D/g, "").slice(0, 6);
   });
 
   document.getElementById("reset-form").addEventListener("submit", async event => {
@@ -288,19 +177,25 @@
       showFeedback(validationMessage);
       return;
     }
+    if (!resetToken) {
+      showFeedback("This password-reset link is invalid or has expired. Request a new link.");
+      return;
+    }
     setFormBusy(form, true, "Saving password…");
     showFeedback("");
     try {
-      const response = await postJson("/api/auth/reset-password", {
+      const response = await postJson("/api/auth/reset-password-link", {
+        token: resetToken,
         password,
         confirm_password: form.elements.confirm_password.value,
       });
+      resetToken = null;
       document.getElementById("success-heading").textContent = "Password updated";
-      document.getElementById("success-message").textContent = response.detail;
+      document.getElementById("success-message").textContent =
+        response.detail || "Your password was reset. You can now sign in.";
       showScreen("success");
-      showFeedback(response.detail, "success");
     } catch (error) {
-      showFeedback(error.message);
+      showFeedback("This password-reset link is invalid or has expired. Request a new link.");
     } finally {
       setFormBusy(form, false);
     }
@@ -308,7 +203,6 @@
 
   document.querySelectorAll('[data-screen-link="login"]').forEach(button => {
     button.addEventListener("click", () => {
-      if (otpEmail) loginEmail.value = otpEmail;
       document.getElementById("login-password").value = "";
     });
   });
@@ -329,4 +223,49 @@
   if (!configurationUnavailable && oauthMessages[oauthError]) {
     showFeedback(oauthMessages[oauthError]);
   }
+
+  async function handleAuthLinkFragment() {
+    const fragment = window.location.hash.slice(1);
+    const separator = fragment.indexOf("=");
+    if (separator < 0) return;
+
+    const flow = fragment.slice(0, separator);
+    if (flow !== "verify-email" && flow !== "reset-password") return;
+
+    const token = fragment.slice(separator + 1);
+    window.history.replaceState(
+      window.history.state,
+      "",
+      `${window.location.pathname}${window.location.search}`,
+    );
+
+    if (!token) {
+      showFeedback(
+        flow === "verify-email"
+          ? "This verification link is invalid or has expired."
+          : "This password-reset link is invalid or has expired. Request a new link.",
+      );
+      return;
+    }
+
+    if (flow === "verify-email") {
+      try {
+        const response = await postJson("/api/auth/verify-email-link", { token });
+        document.getElementById("success-heading").textContent = "Email verified";
+        document.getElementById("success-message").textContent =
+          response.detail || "Your email has been verified. You can now sign in.";
+        showScreen("success");
+      } catch {
+        showFeedback("This verification link is invalid or has expired. Request a new link if needed.");
+      }
+      return;
+    }
+
+    resetToken = token;
+    showScreen("reset");
+    showFeedback("");
+    document.getElementById("reset-password").focus();
+  }
+
+  handleAuthLinkFragment();
 })();
