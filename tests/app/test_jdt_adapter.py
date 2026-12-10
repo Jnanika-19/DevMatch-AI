@@ -45,12 +45,20 @@ def test_jdt_request_normalizes_only_case_for_verified_values():
     assert request.priority == "P5"
 
 
+def test_jdt_request_accepts_unknown_optional_severity_and_priority():
+    request = adapter.validate_jdt_request(valid_request(severity="unknown", priority="unknown"))
+
+    assert request.component == "Core"
+    assert request.severity == "Unknown"
+    assert request.priority == "Unknown"
+
+
 @pytest.mark.parametrize(
     ("field", "value"),
     [
         ("product", "CDT"),
         ("component", "compiler"),
-        ("severity", "unknown"),
+        ("severity", "urgent"),
         ("priority", "P6"),
     ],
 )
@@ -137,6 +145,17 @@ def test_real_phase4_recommendations_use_all_verified_candidates_and_preserve_ou
     assert result["similar_bugs"] == []
     assert result["prediction_timestamp"] == observed["bug_report"]["prediction_timestamp"]
     assert "prediction_timestamp" not in valid_request()
+
+
+def test_phase4_accepts_unknown_optional_severity_and_priority():
+    result = adapter.recommend_jdt(
+        valid_request(severity="unknown", priority="unknown"),
+        top_k=1,
+    )
+
+    assert result["candidate_count"] == 79
+    assert len(result["recommendations"]) == 1
+    assert result["recommendations"][0]["rank"] == 1
 
 
 def test_adapter_has_no_legacy_database_similarity_or_member3_imports():

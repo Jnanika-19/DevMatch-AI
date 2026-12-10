@@ -5,6 +5,7 @@ scikit-learn
 joblib
 pyarrow
 beautifulsoup4
+pypdf
 requests
 google-auth
 fastapi

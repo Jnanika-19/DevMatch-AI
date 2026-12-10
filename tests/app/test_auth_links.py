@@ -469,3 +469,47 @@ def test_registration_verification_links_remain_ip_rate_limited(link_mailer):
     assert all(response.status_code == 202 for response in responses)
     assert extra_response.status_code == 202
     assert len(link_mailer[0]) == main.OTP_RATE_LIMIT
+
+
+def test_password_reset_works_for_unverified_registered_account(link_mailer):
+    _, reset_messages = link_mailer
+    user_id = _insert_user("unverified-member@example.test", verified=0)
+    with ASGITestClient(main.app, authenticated=False) as client:
+        forgot = client.post(
+            "/api/auth/forgot-password",
+            json={"email": "unverified-member@example.test"},
+        )
+        token = _token_from_link(reset_messages[0][1], "reset-password")
+        reset = client.post(
+            "/api/auth/reset-password-link",
+            json={
+                "token": token,
+                "password": "NewStrongPassword!43",
+                "confirm_password": "NewStrongPassword!43",
+            },
+        )
+        login_old = client.post(
+            "/login",
+            json={
+                "email": "unverified-member@example.test",
+                "password": "OriginalPassword!42",
+            },
+        )
+        login_new = client.post(
+            "/login",
+            json={
+                "email": "unverified-member@example.test",
+                "password": "NewStrongPassword!43",
+            },
+        )
+
+    assert forgot.status_code == 202
+    assert reset.status_code == 200
+    assert login_old.status_code == 401
+    assert login_new.status_code == 200
+    with db.connect() as connection:
+        row = connection.execute(
+            "SELECT is_admin FROM auth_users WHERE user_id = ?",
+            (user_id,),
+        ).fetchone()
+    assert row["is_admin"] == 0

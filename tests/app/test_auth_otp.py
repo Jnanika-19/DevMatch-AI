@@ -48,7 +48,7 @@ def insert_verified_user(email="member@example.test", password="OriginalPassword
         )
 
 
-def test_registration_requires_email_verification_before_login(otp_sender):
+def test_registration_allows_login_without_mandatory_verification_and_supports_optional_verify(otp_sender):
     with ASGITestClient(main.app, authenticated=False) as client:
         response = register(client, email="  New@Example.Test  ")
         request_legacy_verification_otp(client, "new@example.test")
@@ -60,14 +60,20 @@ def test_registration_requires_email_verification_before_login(otp_sender):
         )
         with db.connect() as connection:
             user = connection.execute(
-                "SELECT email, password_hash, is_verified FROM auth_users WHERE email = ?",
+                "SELECT email, password_hash, is_verified, is_admin FROM auth_users WHERE email = ?",
                 ("new@example.test",),
             ).fetchone()
             user_count = connection.execute("SELECT COUNT(*) FROM auth_users").fetchone()[0]
+        wrong_password = client.post("/login", json={
+            "email": "new@example.test",
+            "password": "WrongPassword!42",
+        })
+        wrong_password_created_session = client.session_cookie is not None
         login_before_verify = client.post("/login", json={
             "email": " NEW@example.test ",
             "password": "StrongPassword!42",
         })
+        overview_before_verify = client.get("/api/overview")
         verified = client.post("/api/auth/verify-email-otp", json={
             "email": " NEW@example.test ",
             "otp": code,
@@ -77,11 +83,6 @@ def test_registration_requires_email_verification_before_login(otp_sender):
                 "SELECT is_verified FROM auth_users WHERE email = ?",
                 ("new@example.test",),
             ).fetchone()
-        wrong_password = client.post("/login", json={
-            "email": "new@example.test",
-            "password": "WrongPassword!42",
-        })
-        wrong_password_created_session = client.session_cookie is not None
         login_after_verify = client.post("/login", json={
             "email": " NEW@example.test ",
             "password": "StrongPassword!42",
@@ -97,15 +98,17 @@ def test_registration_requires_email_verification_before_login(otp_sender):
     assert len(code) == 6 and code.isdigit()
     assert user["email"] == "new@example.test"
     assert user["is_verified"] == 0
+    assert user["is_admin"] == 0
     assert main._password_matches("StrongPassword!42", user["password_hash"])
     assert not main._password_matches("ReplacementPassword!43", user["password_hash"])
     assert user_count == 1
-    assert login_before_verify.status_code == 401
-    assert verified.status_code == 200
-    assert verified_user["is_verified"] == 1
     assert wrong_password.status_code == 401
     assert wrong_password.json() == {"detail": "Email or password is incorrect."}
     assert not wrong_password_created_session
+    assert login_before_verify.status_code == 200
+    assert overview_before_verify.status_code == 200
+    assert verified.status_code == 200
+    assert verified_user["is_verified"] == 1
     assert login_after_verify.status_code == 200
     assert overview.status_code == 200
 

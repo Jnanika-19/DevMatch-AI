@@ -69,6 +69,32 @@ legacy `src/ml` recommender. It continues to use the existing application
 developer directory, which includes synthetic.example records. JDT requests
 must use `/api/jdt/bugs`; the two paths are not interchangeable.
 
+### Informational live JDT workload
+
+The JDT recommendation page loads workload through `GET /api/jdt/workload`.
+The explicit refresh action calls `POST /api/jdt/workload/refresh`. These
+authenticated endpoints use a separate read-only service that verifies the
+`JDT` product and roster identities with Eclipse Bugzilla before querying
+`/rest/bug`. The service matches the roster's email-shaped developer IDs to
+Bugzilla login/email identities, counts a bug only when Bugzilla reports
+`is_open: true` and an empty resolution, and does not infer a status from a
+hard-coded list of workflow state names.
+
+Successful snapshots are cached for 15 minutes; failed attempts are cached for
+30 seconds to avoid repeated requests while the service is unavailable. The
+display-only thresholds are **Low: 0–4**, **Medium: 5–9**, and **High: 10 or
+more** open JDT bugs. These are transparent UI bands, not organization-calibrated
+capacity estimates and not recommendation inputs. Unmatched identities,
+incomplete responses, rate limits, and API failures display **Unavailable**,
+never a synthetic zero. “Last updated” is the time this application fetched a
+successful snapshot; “Last checked” also appears when the result is unavailable.
+
+The current integration uses Bugzilla's public API without credentials.
+Consequently, figures describe only bugs visible to that API; access-controlled
+bugs may not be exposed. A live response that cannot be parsed or verified
+produces an unverified snapshot with unavailable counts. Workload is entirely
+separate from the Phase 4 LinearSVC and JDT ranking/scoring path.
+
 ## Technologies
 
 - Python, scikit-learn, pandas, joblib and TF-IDF for preprocessing and model
@@ -87,6 +113,8 @@ must use `/api/jdt/bugs`; the two paths are not interchangeable.
 | `POST /api/jdt/related-bugs` | Return SBERT-ranked related JDT reports independently of developer recommendations. |
 | `GET /api/jdt/developers` | List verified JDT developers and registry-backed profile fields. |
 | `GET /api/jdt/developers/{developer_id}` | Retrieve one verified JDT profile; unknown IDs return 404. |
+| `GET /api/jdt/workload` | Return the cached informational Bugzilla workload snapshot for the verified JDT roster. |
+| `POST /api/jdt/workload/refresh` | Explicitly refresh the informational JDT workload snapshot. |
 | `POST /api/bugs` | Legacy application submission path; preserves its existing response and recommender behavior. |
 | `GET /api/bugs` and `GET /api/bugs/{bug_id}` | Browse stored reports and their saved recommendations. |
 | `GET /api/recommendations/{bug_id}` | Retrieve saved recommendation and explanation records. |

@@ -48,8 +48,12 @@ def test_jdt_post_scores_full_roster_then_returns_top_k(tmp_path, monkeypatch):
         calls["scorer_top_k"] = top_k
         return real_final_rank_jdt(candidates, top_k=top_k)
 
+    def forbidden_general_pipeline(*_args, **_kwargs):
+        pytest.fail("A JDT submission must not enter the General pipeline.")
+
     monkeypatch.setattr(main, "recommend_jdt", capture_recommend)
     monkeypatch.setattr(main, "final_rank_jdt", capture_scorer)
+    monkeypatch.setattr(main, "run_pipeline", forbidden_general_pipeline)
 
     with ASGITestClient(main.app) as client:
         response = client.post("/api/jdt/bugs?top_k=3", json=VALID_BUG)
@@ -80,6 +84,7 @@ def test_jdt_post_scores_full_roster_then_returns_top_k(tmp_path, monkeypatch):
     assert payload["created_at"] == payload["prediction_timestamp"]
 
     first = payload["recommendations"][0]
+    assert first["recommendation_source"] == "member2_jdt_phase4"
     assert first["final_score_type"] == "ordinal rank utility; not probability or model confidence"
     assert first["ml_score_type"] == "uncalibrated Phase 4 LinearSVC decision margin"
     assert first["confidence_type"] == "heuristic evidence support; uncalibrated"
@@ -93,8 +98,12 @@ def test_jdt_post_scores_full_roster_then_returns_top_k(tmp_path, monkeypatch):
     assert first["workload_status"] == "unknown"
     assert "evidence" in first and "model_contribution" in first and "explanations" in first
     assert "model_contribution" in first["evidence"] or first["model_contribution"] is not None
+    assert first["recency_score"] == first["components"]["recency"]
+    assert "days_since_last_component" in first["member2_evidence"]
     assert bug_detail_response.status_code == 200
     assert recommendation_response.status_code == 200
+    assert bug_detail_response.json()["recommendation_source"] == "member2_jdt_phase4"
+    assert recommendation_response.json()["recommendation_source"] == "member2_jdt_phase4"
     assert len(bug_detail_response.json()["recommendations"]) == 3
     retrieved = recommendation_response.json()["recommendations"]
     assert [item["developer_id"] for item in retrieved] == [
@@ -102,6 +111,7 @@ def test_jdt_post_scores_full_roster_then_returns_top_k(tmp_path, monkeypatch):
     ]
     assert retrieved[0]["model_contribution"] == first["model_contribution"]
     assert retrieved[0]["member2_evidence"] == first["member2_evidence"]
+    assert retrieved[0]["recency_score"] == first["recency_score"]
     assert retrieved[0]["confidence_type"] == first["confidence_type"]
     assert retrieved[0]["components"]["workload"] is None
 
@@ -196,7 +206,7 @@ def test_jdt_persistence_round_trip_and_legacy_roster_separation(tmp_path, monke
             "developer_id", "rank", "final_score", "final_score_type", "ml_score",
             "ml_score_type", "confidence", "confidence_type", "evidence",
             "model_contribution", "explanations", "candidate_history_status",
-            "components", "member2_evidence", "feature_evidence",
+            "components", "member2_evidence", "feature_evidence", "recency_score",
         ):
             assert item[field] == original[field]
 

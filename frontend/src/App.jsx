@@ -1,7 +1,21 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  componentRecencyPresentation,
+  githubWorkloadLimitation,
+  jdtWorkloadNotice,
+  loadJdtRelatedReports,
+  recentActivityPresentation,
+  RelatedHistoricalJdtReports,
+} from './jdtEvidence.js'
+import { generalRecencyUnavailableReason } from './generalEvidence.js'
+import { recommendationRenderer } from './recommendationWorkflow.js'
+import { accountDisplayName, accountInitials } from './accountDisplay.js'
+import { visibleShortlist } from './developerSelection.js'
+import { acceptButtonDisabled, assignmentPayload, createAssignmentLock } from './assignmentWorkflow.js'
+import { bugWorkflowForProduct, documentContentType, generalDocumentReviewReady, jdtComponentCanSubmit } from './documentUpload.js'
 import {
   Activity, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3,
-  Bug, Check, ChevronDown, ChevronLeft, ChevronRight,
+  Bug, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp,
   Clock3, Code2, Database, FileClock, LogOut,
   GitBranch, Layers3, Loader2, Menu, Moon, Search, ShieldCheck,
   Sparkles, Sun, Target, Users, X,
@@ -10,6 +24,7 @@ import {
 const api = async (path, options = {}) => {
   const requestPath = path === '/feedback' ? path : `/api${path}`
   const response = await fetch(requestPath, {
+    credentials: 'same-origin',
     headers: { 'Content-Type': 'application/json' },
     ...options,
   })
@@ -26,6 +41,43 @@ const api = async (path, options = {}) => {
     throw error
   }
   return body
+}
+
+const uploadBugDocument = async (file, workflow) => {
+  const contentType = documentContentType(file)
+  return api(`/metadata/analyze-document?workflow=${workflow}`, {
+    method: 'POST',
+    headers: { 'Content-Type': contentType, 'X-Upload-Filename': encodeURIComponent(file.name) },
+    body: file,
+  })
+}
+
+const unavailableWorkloadSnapshot = async (error, existingItems = []) => {
+  let developerIds = existingItems.map(item => item.developer_id)
+  if (!developerIds.length) {
+    try {
+      const roster = await api('/jdt/developers')
+      developerIds = (roster.items || []).map(item => item.developer_id)
+    } catch {
+      developerIds = []
+    }
+  }
+  const explanation = `Live workload could not be verified: ${readableError(error)}`
+  return {
+    error: readableError(error),
+    snapshot: {
+      verification_status: 'unverified',
+      last_checked_at: null,
+      last_updated: null,
+      items: developerIds.map(developer_id => ({
+        developer_id,
+        open_bug_count: null,
+        status: 'Unavailable',
+        explanation,
+        last_updated: null,
+      })),
+    },
+  }
 }
 
 function routeFromPath(pathname) {
@@ -53,15 +105,17 @@ function App() {
   const [searchText, setSearchText] = useState('')
   const [developerComponent, setDeveloperComponent] = useState('all')
   const [developerRoster, setDeveloperRoster] = useState('all')
-  const [bugFilters, setBugFilters] = useState({ component: 'all', status: 'all', from: '', to: '' })
+  const [bugFilters, setBugFilters] = useState({ component: 'all', from: '', to: '' })
   const [bugPage, setBugPage] = useState(0)
   const [jdtResult, setJdtResult] = useState(null)
   const [jdtProfile, setJdtProfile] = useState(null)
   const [jdtLoading, setJdtLoading] = useState(false)
   const [jdtError, setJdtError] = useState('')
+  const [jdtDraft, setJdtDraft] = useState(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [apiStatus, setApiStatus] = useState('checking')
+  const [currentUser, setCurrentUser] = useState(null)
   const [unresolvedBugCount, setUnresolvedBugCount] = useState(null)
   const [authRequired, setAuthRequired] = useState(false)
   const [theme, setTheme] = useState(() => {
@@ -129,6 +183,20 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+    let active = true
+    api('/auth/me').then(user => {
+      if (active) setCurrentUser(user)
+    }).catch(error => {
+      if (!active) return
+      if (error?.status === 401) {
+        setApiStatus('signin-required')
+        setAuthRequired(true)
+      }
+    })
+    return () => { active = false }
+  }, [])
+
   const loadPage = async (nextPage = page, id = selectedId) => {
     setLoading(true)
     setError('')
@@ -142,14 +210,9 @@ function App() {
         return
       }
       if (nextPage === 'bugs') {
-        const firstPage = await api('/bugs?limit=500&offset=0')
-        const allItems = [...(firstPage.items || [])]
-        while (allItems.length < Number(firstPage.total || 0)) {
-          const nextBatch = await api(`/bugs?limit=500&offset=${allItems.length}`)
-          if (!nextBatch.items?.length) break
-          allItems.push(...nextBatch.items)
-        }
-        setData({ ...firstPage, items: allItems })
+        const pageOffset = Math.floor(bugPage / 50) * 50
+        const firstPage = await api(`/bugs?limit=50&offset=${pageOffset}`)
+        setData({ ...firstPage, pageOffset })
         return
       }
       if (nextPage === 'developers') {
@@ -204,7 +267,7 @@ function App() {
 
   useEffect(() => {
     if (page !== 'new-bug' && !page.startsWith('jdt-')) loadPage(page, selectedId)
-  }, [page, selectedId])
+  }, [page, selectedId, bugPage])
 
   useEffect(() => {
     const syncRoute = () => {
@@ -228,7 +291,13 @@ function App() {
         const result = await api('/jdt/developers/' + encodeURIComponent(selectedId || ''))
         if (!cancelled) setJdtProfile(result.developer)
       } catch (e) {
-        if (!cancelled) setJdtError(readableError(e))
+        if (!cancelled) {
+          if (e?.status === 401) {
+            setApiStatus('signin-required')
+            setAuthRequired(true)
+          }
+          setJdtError(readableError(e))
+        }
       } finally {
         if (!cancelled) setJdtLoading(false)
       }
@@ -270,13 +339,22 @@ function App() {
     setError('')
     const form = new FormData(event.currentTarget)
     const bug = Object.fromEntries(form.entries())
+    const topK = Number(bug.top_k || 5)
+    delete bug.top_k
+    for (const field of ['product', 'component', 'severity', 'priority']) {
+      if (!String(bug[field] || '').trim()) bug[field] = 'unknown'
+    }
     try {
-      const result = await api('/bugs', { method: 'POST', body: JSON.stringify(bug) })
+      const result = await api(`/bugs?top_k=${encodeURIComponent(topK)}`, { method: 'POST', body: JSON.stringify(bug) })
       window.history.pushState({ page: 'bug-detail', id: result.bug.bug_id }, '', `/bugs/${encodeURIComponent(result.bug.bug_id)}`)
       setData(result)
       setSelectedId(result.bug.bug_id)
       setPage('bug-detail')
     } catch (e) {
+      if (e?.status === 401) {
+        setApiStatus('signin-required')
+        setAuthRequired(true)
+      }
       setError(readableError(e))
     } finally {
       setLoading(false)
@@ -305,6 +383,10 @@ function App() {
       setJdtResult(result)
       setPage('jdt-results')
     } catch (e) {
+      if (e?.status === 401) {
+        setApiStatus('signin-required')
+        setAuthRequired(true)
+      }
       setJdtError(readableError(e))
     } finally {
       setJdtLoading(false)
@@ -312,6 +394,10 @@ function App() {
   }
 
   const currentTitle = pageTitle(page)
+  const bugDetailRenderer = recommendationRenderer(data)
+  const currentUserName = accountDisplayName(currentUser)
+  const currentUserInitials = accountInitials(currentUser)
+  const currentUserSecondary = currentUser?.email || ''
   const apiStatusText = apiStatus === 'connected' ? 'API connected'
     : apiStatus === 'unreachable' ? 'API unreachable'
       : apiStatus === 'signin-required' ? 'Sign in required' : 'Checking...'
@@ -362,8 +448,8 @@ function App() {
           </button>
         </form>
         <div className="profile-card">
-          <span className="profile-avatar">DM</span>
-          <span className="profile-copy"><b>DevMatch AI</b><small>Local workspace</small></span>
+          <span className="profile-avatar" aria-hidden="true">{currentUserInitials}</span>
+          <span className="profile-copy"><b title={currentUserName}>{currentUserName}</b>{currentUserSecondary && <small title={currentUserSecondary}>{currentUserSecondary}</small>}</span>
         </div>
       </div>
     </aside>
@@ -382,7 +468,10 @@ function App() {
           </button>
           <span className="environment-chip"><span className="status-dot"/>Local workspace</span>
           <span className="topbar-divider"/>
-          <span className="topbar-user"><span className="profile-avatar profile-avatar-small">DM</span><span>DevMatch AI workspace</span></span>
+          <span className="topbar-user" aria-label={currentUserName ? `Signed in as ${currentUserName}` : 'Account profile'}>
+            <span className="profile-avatar profile-avatar-small" aria-hidden="true">{currentUserInitials}</span>
+            <span className="topbar-user-copy"><b title={currentUserName}>{currentUserName}</b>{currentUserSecondary && <small title={currentUserSecondary}>{currentUserSecondary}</small>}</span>
+          </span>
         </div>
       </header>
 
@@ -390,21 +479,23 @@ function App() {
         {!page.startsWith('jdt-') && error && <AlertMessage text={error} onRetry={() => loadPage(page, selectedId)}/>}
         {loading && <div className="loading-line" role="status"><span/>Loading workspace data...</div>}
         {page === 'dashboard' && <Dashboard data={data} recentBugs={recentBugs} navigate={navigate} loading={loading}/>}
-        {page === 'new-bug' && <LegacyBugSubmission onSubmit={submit} loading={loading}/>}
+        {page === 'new-bug' && <LegacyBugSubmission onSubmit={submit} loading={loading} onUseJdt={draft => { setJdtDraft(draft); navigate('jdt-new-bug') }}/>}
         {page === 'bugs' && <BugHistory data={data} sort={sort} setSort={setSort} searchText={searchText} setSearchText={setSearchText} filters={bugFilters} setFilters={setBugFilters} page={bugPage} setPage={setBugPage} navigate={navigate} loading={loading}/>}
         {page === 'evaluation' && <EvaluationPage data={data} loading={loading}/>}
         {page === 'scoring-settings' && <ScoringSettingsPage data={data} loading={loading}/>}
         {page === 'bug-detail' && loading && !data ? <DetailSkeleton/>
-          : page === 'bug-detail' && data?.bug?.product?.toUpperCase() === 'JDT'
+          : page === 'bug-detail' && bugDetailRenderer === 'jdt'
           ? <JdtResults data={{ ...data,
             candidate_count: data.recommendations?.[0]?.candidate_count || data.recommendations?.length || 0,
             prediction_timestamp: data.recommendations?.[0]?.prediction_timestamp || data.bug.created_at,
           }} onNew={() => navigate('jdt-new-bug')}/>
-          : page === 'bug-detail' && <RecommendationDetail data={data}/>}
+          : page === 'bug-detail' && bugDetailRenderer === 'general'
+            ? <RecommendationDetail data={data}/>
+            : page === 'bug-detail' && <UnknownLegacyRecommendationDetail data={data}/>}
         {page === 'developers' && <DevelopersDirectory data={data} searchText={searchText} setSearchText={setSearchText} component={developerComponent} setComponent={setDeveloperComponent} roster={developerRoster} setRoster={setDeveloperRoster} navigate={navigate} loading={loading}/>}
         {page === 'developer-detail' && (loading && !data ? <DetailSkeleton/> : <LegacyDeveloperProfile data={data}/>)}
         {page.startsWith('jdt-') && jdtError && <AlertMessage text={jdtError}/>}
-        {page === 'jdt-new-bug' && <JdtBugSubmission onSubmit={submitJdt} loading={jdtLoading}/>}
+        {page === 'jdt-new-bug' && <JdtBugSubmission onSubmit={submitJdt} loading={jdtLoading} initialDraft={jdtDraft}/>}
         {page === 'jdt-results' && <JdtResults data={jdtResult} onNew={() => navigate('jdt-new-bug')}/>}
         {page === 'jdt-developer-detail' && <JdtDeveloperProfile profile={jdtProfile} loading={jdtLoading}/>}
       </div>
@@ -415,7 +506,9 @@ function App() {
 
 function LoginPage() {
   useEffect(() => {
-    const next = window.location.pathname + window.location.search
+    const pathname = window.location.pathname
+    const isAuthRoute = pathname.startsWith('/login') || pathname.startsWith('/logout') || pathname.startsWith('/auth/')
+    const next = isAuthRoute ? '/' : (pathname + window.location.search || '/')
     window.location.replace(`/login?next=${encodeURIComponent(next)}`)
   }, [])
   return <main className="login-page"><p role="status">Opening secure sign-in… <a href="/login">Continue</a></p></main>
@@ -611,33 +704,155 @@ function CardHeading({ icon, title, subtitle, action }) {
 }
 
 function LegacyBugSubmission({ onSubmit, loading }) {
+  const [metadataValues, setMetadataValues] = useState({ product: '', component: '', severity: 'unknown', priority: 'unknown' })
+  const [metadataSources, setMetadataSources] = useState({})
+  const [metadataOptions, setMetadataOptions] = useState({ products: [], components: [] })
+  const [metadataPreview, setMetadataPreview] = useState(null)
+  const [metadataLoading, setMetadataLoading] = useState(false)
+  const [metadataError, setMetadataError] = useState('')
+  const [titleValue, setTitleValue] = useState('')
+  const [descriptionValue, setDescriptionValue] = useState('')
+  const [reviewConfirmations, setReviewConfirmations] = useState({ title: false, product: false, component: false })
+  const [documentName, setDocumentName] = useState('')
+  const analyze = async file => {
+    if (!file) { setMetadataError('Choose a bug report document first.'); return }
+    setMetadataLoading(true)
+    setMetadataError('')
+    try {
+      const result = await uploadBugDocument(file, 'general')
+      setMetadataPreview(result)
+      setDocumentName(result.filename)
+      setMetadataOptions(result.options || { products: [], components: [] })
+      const fields = result.fields || {}
+      setTitleValue(result.extracted_title || '')
+      setDescriptionValue(result.extracted_description || '')
+      setReviewConfirmations({
+        title: !result.title_metadata?.requires_confirmation,
+        product: !fields.product?.requires_confirmation,
+        component: !fields.component?.requires_confirmation,
+      })
+      setMetadataValues(current => {
+        const next = { ...current }
+        for (const field of ['product', 'component', 'severity', 'priority']) {
+          if (metadataSources[field] === 'provided_by_user' && current[field]) continue
+          const value = fields[field]?.value
+          next[field] = value && value !== 'unknown' ? String(value) : (field === 'severity' || field === 'priority' ? 'unknown' : '')
+        }
+        return next
+      })
+      setMetadataSources(current => {
+        const next = { ...current }
+        for (const field of ['product', 'component', 'severity', 'priority']) {
+          if (current[field] === 'provided_by_user' && metadataValues[field]) continue
+          next[field] = fields[field]?.source || 'not_available'
+        }
+        return next
+      })
+    } catch (error) {
+      setMetadataError(readableError(error))
+    } finally {
+      setMetadataLoading(false)
+    }
+  }
+  const updateMetadata = (field, value) => {
+    setMetadataValues(current => ({ ...current, [field]: value }))
+    setMetadataSources(current => ({ ...current, [field]: value ? 'provided_by_user' : 'not_available' }))
+    if (field === 'product' || field === 'component') setReviewConfirmations(current => ({ ...current, [field]: true }))
+  }
+  const sourceLabel = field => metadataSourceLabel(metadataSources[field])
+  const isJdt = bugWorkflowForProduct(metadataValues.product) === 'jdt'
+  const useJdtWorkflow = () => onUseJdt?.({
+    title: titleValue,
+    description: descriptionValue,
+    component: metadataValues.component,
+    severity: metadataValues.severity,
+    priority: metadataValues.priority,
+    fields: metadataPreview?.fields || {},
+    titleMetadata: metadataPreview?.title_metadata,
+    descriptionMetadata: metadataPreview?.description_metadata,
+    metadataSources,
+    componentConfirmed: reviewConfirmations.component || metadataSources.component === 'provided_by_user' || !metadataPreview?.fields?.component?.requires_confirmation,
+  })
+  const needsMetadataConfirmation = field => Boolean(metadataPreview?.fields?.[field]?.requires_confirmation && metadataSources[field] !== 'provided_by_user')
+  const generalReviewReady = Boolean(metadataPreview && titleValue.length >= 3 && descriptionValue.length >= 5)
   return <>
-    <PageHeader eyebrow="BUG REPORT" title="New bug report" text="Describe the issue to receive a ranked shortlist of developers." icon={Bug}/>
-    <div className="info-banner"><Layers3 size={18}/><span>This form uses the General recommendation workflow and its developer directory. For Eclipse JDT recommendations, use the JDT assignment page.</span></div>
+    <PageHeader eyebrow="UPLOAD AND ANALYZE" title="New bug report" text="Upload a report document. DevMatch extracts a draft for you to review before ranking developers." icon={Bug}/>
+    <div className="info-banner"><Layers3 size={18}/><span>This page uses the General recommendation workflow. Reports identified as JDT can be continued in the separate JDT LinearSVC workflow.</span></div>
     <form className="surface-card form-card" onSubmit={onSubmit}>
-      <div className="form-section-title"><span className="step-number">01</span><div><h2>Bug details</h2><p>Enter the report details used to rank developers.</p></div></div>
+      <div className="form-section-title"><span className="step-number">01</span><div><h2>Upload report</h2><p>Supported: searchable PDF, DOCX, or UTF-8 TXT. Maximum 5 MB.</p></div></div>
+      <BugDocumentUpload workflow="general" onAnalyze={analyze} onSelected={() => { setMetadataPreview(null); setDocumentName(''); setMetadataError(''); setMetadataSources({}); setReviewConfirmations({ title: false, product: false, component: false }) }} loading={metadataLoading} error={metadataError}/>
+      {metadataPreview && <>
+      <div className="document-analysis-summary"><FileText size={17}/><span><b>{documentName}</b><small>{metadataPreview.document_character_count?.toLocaleString()} characters extracted. Uploaded file is processed in memory and not saved.</small></span></div>
+      <div className="form-section-title"><span className="step-number">02</span><div><h2>Review extracted report</h2><p>System-extracted values are read-only.</p></div></div>
       <div className="form-grid">
-        <Field label="Product" name="product" required placeholder="e.g. platform"/>
-        <Field label="Component" name="component" required placeholder="e.g. ui"/>
-        <Field label="Severity" name="severity" select options={['blocker', 'critical', 'major', 'normal', 'minor', 'unknown']}/>
-        <Field label="Priority" name="priority" select options={['p1', 'p2', 'p3', 'p4', 'unknown']}/>
-        <div className="span-two"><Field label="Bug title" name="title" required minLength={3} maxLength={500} placeholder="A short, specific summary"/></div>
-        <div className="span-two"><Field label="Description" name="description" textarea placeholder="Steps to reproduce, actual behavior, expected behavior..."/></div>
+        <div className="span-two"><label className="field"><span className="field-label">Bug title <MetadataSource source="automatically_detected"/></span><input name="title" value={titleValue} readOnly required/></label><MetadataFieldEvidence metadata={metadataPreview.title_metadata}/></div>
+        <div className="span-two"><label className="field"><span className="field-label">Description <MetadataSource source="automatically_detected"/></span><textarea name="description" value={descriptionValue} readOnly required/></label><MetadataFieldEvidence metadata={metadataPreview.description_metadata}/></div>
       </div>
-      <div className="form-footer"><span><ShieldCheck size={15}/> Existing API contract preserved</span><button className="button button-primary" disabled={loading}>{loading ? <><Loader2 className="spin" size={16}/> Generating recommendations...</> : <>Recommend developers <ArrowUpRight size={16}/></>}</button></div>
+      <section className="metadata-review" aria-labelledby="metadata-review-title">
+        <div className="metadata-review-heading"><div><h2 id="metadata-review-title">Extracted metadata</h2><p>Values are supplied by document analysis and cannot be edited here.</p></div></div>
+        <div className="form-grid metadata-fields">
+          {['product', 'component', 'severity', 'priority'].map(field => {
+            const value = metadataValues[field]
+            const available = Boolean(value && value !== 'unknown')
+            return <div className="metadata-readonly-field" key={field}><span className="field-label">{humanize(field)} <MetadataSource source={sourceLabel(field)}/></span><b className={available ? 'metadata-readonly-value' : 'metadata-empty'}>{available ? (field === 'priority' ? value.toUpperCase() : value) : 'Not available'}</b><MetadataFieldEvidence metadata={metadataPreview.fields?.[field]}/></div>
+          })}
+        </div>
+        {metadataPreview && <div className="metadata-technical">
+          <div><b>Bug category</b> <span>{metadataPreview.fields?.category?.value === 'unknown' ? 'Not available' : metadataPreview.fields?.category?.value}</span><MetadataFieldEvidence metadata={metadataPreview.fields?.category}/></div>
+          <div><b>Technical keywords</b>{metadataPreview.technical_terms?.length ? <div className="metadata-term-list">{metadataPreview.technical_terms.map(term => <code key={term}>{term}</code>)}</div> : <span className="metadata-empty">None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.technical_terms_metadata}/></div>
+          <div><b>Error messages</b>{metadataPreview.error_messages?.length ? <ul>{metadataPreview.error_messages.map((line, index) => <li key={index}><code>{line}</code></li>)}</ul> : <span className="metadata-empty">None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.error_messages_metadata}/></div>
+          <div><b>Stack trace lines:</b>{metadataPreview.stack_trace_lines?.length ? <ul>{metadataPreview.stack_trace_lines.slice(0, 8).map((line, index) => <li key={index}><code>{line}</code></li>)}</ul> : <span className="metadata-empty">None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.stack_trace_metadata}/></div>
+          <div><b>Technologies mentioned</b><span className={metadataPreview.technologies?.length ? '' : 'metadata-empty'}>{metadataPreview.technologies?.length ? metadataPreview.technologies.join(', ') : 'None detected'}</span><MetadataFieldEvidence metadata={metadataPreview.technologies_metadata}/></div>
+        </div>}
+        <p className="metadata-footnote">Reporting time is generated by the server on submission. Assignee, resolution time, and resolution are not created for a new report.</p>
+      </section>
+      {isJdt && <div className="info-banner jdt-info"><Code2 size={17}/><span>The extracted product is JDT. Continue with its verified LinearSVC workflow to preserve the correct ranking.</span><button type="button" className="button button-secondary" onClick={useJdtWorkflow}>Continue in JDT workflow</button></div>}
+      <div className="form-footer"><label className="shortlist-size-select"><span>Developer shortlist</span><select name="top_k" defaultValue="5"><option value="5">Top 5</option><option value="10">Top 10</option></select></label>{isJdt ? <span className="field-help">Use the JDT workflow above for JDT reports.</span> : <button className="button button-primary" disabled={loading || !generalReviewReady}>{loading ? <><Loader2 className="spin" size={16}/> Generating recommendations...</> : <>Recommend developers <ArrowUpRight size={16}/></>}</button>}</div>
+      </>}
     </form>
   </>
 }
 
-function Field({ label, name, required, placeholder, select, options, textarea, minLength, maxLength }) {
+function BugDocumentUpload({ workflow, onAnalyze, onSelected, loading, error }) {
+  const [file, setFile] = useState(null)
+  const inputId = `bug-report-upload-${workflow}`
+  const chooseFile = event => {
+    const selected = event.target.files?.[0] || null
+    setFile(selected)
+    onSelected?.(selected)
+  }
+  return <section className="bug-document-upload" aria-labelledby={`${inputId}-label`}>
+    <div className="bug-document-upload-copy"><FileUp size={22}/><div><b id={`${inputId}-label`}>Upload a bug report</b><span>PDF, DOCX, or TXT · up to 5 MB · stored only in browser memory while analyzing</span></div></div>
+    <div className="bug-document-upload-controls"><label className="button button-secondary" htmlFor={inputId}>Choose document</label><input id={inputId} type="file" accept=".pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain" onChange={chooseFile}/><span className="bug-document-name">{file?.name || 'No document selected'}</span><button type="button" className="button button-primary" disabled={!file || loading} onClick={() => onAnalyze(file)}>{loading ? <><Loader2 className="spin" size={15}/> Analyzing...</> : <>Analyze report <Sparkles size={15}/></>}</button></div>
+    {error && <p className="feedback-error" role="alert">{error}</p>}
+  </section>
+}
+
+function MetadataFieldEvidence({ metadata }) {
+  if (!metadata) return null
+  const confidence = Number.isFinite(Number(metadata.confidence)) ? `${Math.round(Number(metadata.confidence) * 100)}% confidence` : 'Confidence unavailable'
+  return <small className="metadata-evidence-line">{metadata.evidence || metadata.basis || 'No extraction evidence'} · {confidence}{metadata.requires_confirmation ? ' · confirm or correct' : ''}</small>
+}
+
+function MetadataSource({ source }) {
+  return <small className={`metadata-source metadata-source-${source.replaceAll(' ', '-')}`}>{source}</small>
+}
+
+function metadataSourceLabel(source) {
+  if (source === 'automatically_detected') return 'Automatically detected'
+  if (source === 'provided_by_user') return 'Provided by you'
+  return 'Not available'
+}
+
+function Field({ label, name, required, placeholder, select, options, textarea, minLength, maxLength, value, onChange }) {
   const id = `field-${name}`
   return <label className="field" htmlFor={id}>
     <span className="field-label">{label}{required && <i aria-hidden="true">*</i>}</span>
     {select
-      ? <select id={id} name={name} defaultValue={options[0]}>{options.map(value => <option key={value} value={value}>{value}</option>)}</select>
+      ? <select id={id} name={name} defaultValue={options[0]} required={required} value={value} onChange={onChange}>{options.map(value => <option key={value} value={value}>{value}</option>)}</select>
       : textarea
-        ? <textarea id={id} name={name} placeholder={placeholder} rows="6" maxLength={maxLength}/>
-        : <input id={id} name={name} required={required} minLength={minLength} maxLength={maxLength} placeholder={placeholder}/>}
+        ? <textarea id={id} name={name} required={required} minLength={minLength} placeholder={placeholder} rows="6" maxLength={maxLength} value={value} onChange={onChange}/>
+        : <input id={id} name={name} required={required} minLength={minLength} maxLength={maxLength} placeholder={placeholder} autoComplete="off" value={value} onChange={onChange}/>}
   </label>
 }
 
@@ -649,7 +864,6 @@ function BugHistory({ data, sort, setSort, searchText, setSearchText, filters, s
     return [...(data?.items || [])]
       .filter(item => !needle || [item.title, item.product, item.component, item.bug_id].some(value => String(value ?? '').toLowerCase().includes(needle)))
       .filter(item => filters.component === 'all' || item.component === filters.component)
-      .filter(item => filters.status === 'all' || String(item.status || '').toUpperCase() === filters.status)
       .filter(item => !filters.from || String(item.created_at || '').slice(0, 10) >= filters.from)
       .filter(item => !filters.to || String(item.created_at || '').slice(0, 10) <= filters.to)
       .sort((a, b) => {
@@ -671,8 +885,9 @@ function BugHistory({ data, sort, setSort, searchText, setSearchText, filters, s
       return { primary, members: group }
     })
   }, [items])
-  const pageCount = Math.max(1, Math.ceil(groupedItems.length / pageSize))
-  const visibleItems = groupedItems.slice(page * pageSize, (page + 1) * pageSize)
+  const pageOffset = data?.pageOffset || 0
+  const pageCount = Math.max(1, Math.ceil(Number(data?.total || 0) / pageSize))
+  const visibleItems = groupedItems.slice(Math.max(0, page - pageOffset / pageSize) * pageSize, (Math.max(0, page - pageOffset / pageSize) + 1) * pageSize)
   const sortHeader = (key, label) => <th key={key}><button className="sort-button" onClick={() => setSort({ key, direction: sort.key === key && sort.direction === 'asc' ? 'desc' : 'asc' })}>{label}{sort.key === key && (sort.direction === 'asc' ? <ArrowUp size={13}/> : <ArrowDown size={13}/>)}</button></th>
   return <>
     <PageHeader eyebrow="WORKSPACE" title="Bug history" text="Search, sort, and open stored reports and their recommendation results." action={<button className="button button-primary" onClick={() => navigate('new-bug')}><Bug size={16}/> New report</button>}/>
@@ -680,11 +895,10 @@ function BugHistory({ data, sort, setSort, searchText, setSearchText, filters, s
       <div className="history-toolbar">
         <label className="search-box"><Search size={16}/><input value={searchText} onChange={event => { setSearchText(event.target.value); setPage(0) }} placeholder="Search reports..." aria-label="Search bug reports"/>{searchText && <button type="button" onClick={() => setSearchText('')} aria-label="Clear search"><X size={14}/></button>}</label>
         <label className="filter-field"><span>Component</span><select value={filters.component} onChange={event => { setFilters(current => ({ ...current, component: event.target.value })); setPage(0) }}><option value="all">All components</option>{components.map(component => <option key={component} value={component}>{component}</option>)}</select></label>
-        <label className="filter-field"><span>Status</span><select value={filters.status} onChange={event => { setFilters(current => ({ ...current, status: event.target.value })); setPage(0) }}><option value="all">All statuses</option>{['NEW', 'RESOLVED', 'VERIFIED', 'CLOSED'].map(status => <option key={status} value={status}>{humanize(status)}</option>)}</select></label>
-        <label className="filter-field"><span>From</span><input type="date" value={filters.from} onChange={event => { setFilters(current => ({ ...current, from: event.target.value })); setPage(0) }}/></label>
-        <label className="filter-field"><span>To</span><input type="date" value={filters.to} onChange={event => { setFilters(current => ({ ...current, to: event.target.value })); setPage(0) }}/></label>
+        <label className="filter-field"><span>From</span><input type="date" max={filters.to || undefined} value={filters.from} onChange={event => { setFilters(current => ({ ...current, from: event.target.value })); setPage(0) }}/></label>
+        <label className="filter-field"><span>To</span><input type="date" min={filters.from || undefined} value={filters.to} onChange={event => { setFilters(current => ({ ...current, to: event.target.value })); setPage(0) }}/></label>
       </div>
-      <p className="filter-api-note">Filters apply to the reports returned by the API. The current bug history response omits status, so status filtering requires that field from the server.</p>
+      <p className="filter-api-note">Search, component, and date filters apply to reports returned by the API. Status is shown when the server provides it.</p>
       {loading && !data ? <SkeletonList rows={6}/> : visibleItems.length ? <>
         <div className="table-wrap"><table className="data-table"><thead><tr>{[sortHeader('bug_id', 'ID'), sortHeader('title', 'Title'), sortHeader('product', 'Product'), sortHeader('component', 'Component'), sortHeader('created_at', 'Submitted'), sortHeader('recommendation_count', 'Recommendations'), <th key="status">Status</th>]}</tr></thead><tbody>{visibleItems.map(group => {
           const row = group.primary
@@ -692,8 +906,8 @@ function BugHistory({ data, sort, setSort, searchText, setSearchText, filters, s
           <td><span className="id-pill">#{row.bug_id}</span></td><td className="bug-title-cell"><b>{row.title}</b>{group.members.length > 1 && <details className="duplicate-members"><summary>{group.members.length} matching reports</summary>{group.members.map(member => <button type="button" key={member.bug_id} onClick={event => { event.stopPropagation(); navigate('bug-detail', member.bug_id) }}>#{member.bug_id} · {formatDate(member.created_at)}</button>)}</details>}</td><td><ProductTag product={row.product}/></td><td>{row.component}</td><td>{formatDate(row.created_at)}</td><td><span className="table-count">{formatNumber(row.recommendation_count)}</span></td><td>{row.status ? <StatusTag tone="neutral">{humanize(row.status)}</StatusTag> : <StatusTag tone="neutral">Unavailable</StatusTag>}</td>
         </tr>
         })}</tbody></table></div>
-        <div className="pagination-bar"><span>Page {page + 1} of {pageCount} · {formatNumber(groupedItems.length)} matching report groups{data?.total > (data?.items?.length || 0) ? ` · first ${formatNumber(data.items.length)} of ${formatNumber(data.total)} loaded` : ''}</span><div><button className="button button-secondary" disabled={page === 0} onClick={() => setPage(value => Math.max(0, value - 1))}>Previous</button><button className="button button-secondary" disabled={page + 1 >= pageCount} onClick={() => setPage(value => Math.min(pageCount - 1, value + 1))}>Next</button></div></div>
-      </> : <EmptyState icon={<Search/>} title="No matching reports" text="Try changing or clearing your search and filters." action={<button className="button button-quiet" onClick={() => { setSearchText(''); setFilters({ component: 'all', status: 'all', from: '', to: '' }); setPage(0) }}>Clear filters</button>}/>}
+        <div className="pagination-bar"><span>Page {page + 1} of {pageCount} · {formatNumber(data?.total)} total reports</span><div><button className="button button-secondary" disabled={page === 0} onClick={() => setPage(value => Math.max(0, value - 1))}>Previous</button><button className="button button-secondary" disabled={page + 1 >= pageCount} onClick={() => setPage(value => Math.min(pageCount - 1, value + 1))}>Next</button></div></div>
+      </> : <EmptyState icon={<Search/>} title="No matching reports" text="Try changing or clearing your search and filters." action={<button className="button button-quiet" onClick={() => { setSearchText(''); setFilters({ component: 'all', from: '', to: '' }); setPage(0) }}>Clear filters</button>}/>}
     </section>
   </>
 }
@@ -714,8 +928,14 @@ function LegacyBugDetail({ data }) {
 }
 
 function RecommendationDetail({ data }) {
+  const bug = data?.bug || {}
+  const [assignmentClosed, setAssignmentClosed] = useState(Boolean(data?.assignment_state?.closed))
+  const [assignmentAssignee, setAssignmentAssignee] = useState(data?.assignment_state?.assignee || '')
+  useEffect(() => {
+    setAssignmentClosed(Boolean(data?.assignment_state?.closed))
+    setAssignmentAssignee(data?.assignment_state?.assignee || '')
+  }, [bug.bug_id, data?.assignment_state?.closed, data?.assignment_state?.assignee])
   if (!data?.bug) return <section className="surface-card"><EmptyState icon={<Bug/>} title="Report not found" text="Return to bug history and select a report."/></section>
-  const bug = data.bug
   const recommendations = Array.isArray(data.recommendations) ? data.recommendations : []
   const scores = recommendations.map(item => item.final_score)
   return <>
@@ -726,13 +946,16 @@ function RecommendationDetail({ data }) {
       <span className="detail-summary-item"><b>Bug ID</b><span>#{bug.bug_id}</span></span>
       <span className="detail-summary-item"><b>Component</b><span>{bug.component || 'Unavailable'}</span></span>
       <span className="detail-summary-item"><b>Submitted</b><span>{formatDateTime(bug.created_at)}</span></span>
+      <span className="detail-summary-item"><b>Status</b><span>{assignmentClosed ? `Closed${assignmentAssignee ? ` · Assigned to ${assignmentAssignee}` : ''}` : humanize(bug.status || 'open')}</span></span>
     </section>
     <SectionHeading title="Recommended developers" text="Ranked candidates and evidence from the saved recommendation response."/>
     {recommendations.length === 0
       ? <section className="surface-card"><EmptyState icon={<Users/>} title="No recommendations returned" text="The recommendation API returned an empty list for this bug."/></section>
-      : <div className="detail-recommendation-list">{recommendations.map((item, index) => <RecommendationDetailRow
-        key={item.rec_id || item.developer_id || index} item={item} bugId={bug.bug_id}
-        scoreRatio={relativeScore(item.final_score, scores)}/>)}</div>}
+      : <RecommendationShortlist recommendations={recommendations} resetKey={bug.bug_id} bugId={bug.bug_id} assignmentState={data.assignment_state} onAssignmentClosed={assignee => { setAssignmentClosed(true); setAssignmentAssignee(assignee || '') }}>
+        {(item, index, selected, onToggle, assigned, onAccept, accepting, closed) => <RecommendationDetailRow
+          key={item.rec_id || item.developer_id || index} item={item} bugId={bug.bug_id}
+          scoreRatio={relativeScore(item.final_score, scores)} selected={selected} onToggle={onToggle} assigned={assigned} onAccept={onAccept} accepting={accepting} closed={closed}/>}
+      </RecommendationShortlist>}
     <section className="surface-card table-card similar-card">
       <CardHeading icon={<GitBranch/>} title="Similar bugs" subtitle="Retrieved bug reports above the configured cosine threshold"/>
       {data.similar_bugs?.length ? <div className="similar-bug-list">{data.similar_bugs.map((item, index) => {
@@ -747,12 +970,49 @@ function RecommendationDetail({ data }) {
   </>
 }
 
-function RecommendationDetailRow({ item, bugId, scoreRatio }) {
+function UnknownLegacyRecommendationDetail({ data }) {
+  const bug = data?.bug || {}
+  const recommendations = Array.isArray(data?.recommendations) ? data.recommendations : []
+  return <>
+    <PageHeader eyebrow={`LEGACY REPORT / #${bug.bug_id || 'UNKNOWN'}`} title={bug.title || 'Saved report'}
+      text={`${bug.product || 'Product unavailable'} / ${bug.component || 'Component unavailable'}`}/>
+    <div className="info-banner" role="status">
+      <AlertCircle size={18}/>
+      <span><b>Recommendation source unknown.</b> This legacy record could not be classified as General or JDT from its saved data. Workflow-specific scores and evidence are not interpreted.</span>
+    </div>
+    <section className="surface-card detail-description">
+      <div className="detail-label"><FileClock size={16}/> Bug description</div>
+      <p>{bug.description || 'No description provided.'}</p>
+      <small>Submitted {formatDate(bug.created_at)}</small>
+    </section>
+    <SectionHeading title="Saved recommendations" text="Original candidate order is preserved; the score type and evidence source are unknown."/>
+    {recommendations.length ? <div className="detail-recommendation-list">
+      {recommendations.map((item, index) => <article className="surface-card detail-recommendation-card" key={item.rec_id || item.developer_id || index}>
+        <div className="detail-rec-heading">
+          <RankBadge rank={item.rank ?? index + 1}/>
+          <div className="detail-rec-name"><h3>{item.name || item.developer_name || item.developer_id || 'Developer unavailable'}</h3>
+            <small className="mono">{item.developer_id || 'Developer ID unavailable'}</small></div>
+          <StatusBadge status={item.status}/>
+        </div>
+        <div className="detail-rec-metrics"><div><span>Saved score (type unknown)</span><b>{displayNumber(item.final_score, 4)}</b></div></div>
+        <p className="muted-copy">Workflow-specific activity and evidence are unavailable for this legacy record.</p>
+      </article>)}
+    </div> : <EmptyState icon={<Users/>} title="No saved recommendations" text="This report has no recommendation rows."/>}
+  </>
+}
+
+function RecommendationDetailRow({ item, bugId, scoreRatio, selected, onToggle, assigned = false, onAccept = () => {}, accepting = false, closed = false }) {
   const evidence = item.feature_evidence || {}
   const componentCount = evidence.component_resolved_count ?? evidence.temporal_component_resolved_count
   const expertiseValue = item.expertise_score ?? item.components?.expertise
   const days = evidence.days_since_last_activity ?? evidence.days_since_last
+  const activityUnavailable = days == null || !Number.isFinite(Number(days)) || Number(days) >= 9999
   const workload = evidence.open_bug_count
+  const historicalActivity = item.synthetic_historical_activity || {}
+  const historicalDays = Number(historicalActivity.days_since_activity)
+  const hasHistoricalRecency = Boolean(historicalActivity.last_activity_at && Number.isFinite(historicalDays))
+  const activityHistory = item.recent_activity_history || {}
+  const recentBugs = Array.isArray(activityHistory.recent_resolved_bugs) ? activityHistory.recent_resolved_bugs.slice(0, 5) : []
   const marginIsIdentified = String(item.confidence_type || '').toLowerCase().includes('margin')
     && item.confidence !== null && item.confidence !== undefined && Number.isFinite(Number(item.confidence))
   const explanations = Array.isArray(item.explanations) ? item.explanations : []
@@ -760,17 +1020,32 @@ function RecommendationDetailRow({ item, bugId, scoreRatio }) {
     <div className="detail-rec-heading"><RankBadge rank={item.rank ?? (item.final_rank ?? '—')}/>
       <div className="detail-rec-name"><h3>{item.name || item.developer_name || item.developer_id || 'Developer unavailable'}</h3>
         <small className="mono">{item.developer_id || 'Developer ID unavailable'}</small></div>
+      <DeveloperSelectionCheckbox item={item} selected={selected} onToggle={onToggle} disabled={closed}/>
       <StatusBadge status={item.status}/>
     </div>
     {item.cold_start === true && <span className="cold-start-badge">Limited history: ranked by component history</span>}
     <ScoreBar label="Recommendation score" value={item.final_score} ratio={scoreRatio}/>
     <div className="detail-rec-metrics">
-      <div><span>Score margin between top two candidates (uncalibrated, not a probability)</span>
-        <b>{marginIsIdentified ? formatScore(item.confidence) : 'Unavailable for this saved record'}</b></div>
-      <div><span>Expertise match</span><b>{expertiseValue == null ? 'Unavailable' : `${formatScore(expertiseValue)}${componentCount == null ? '' : ` · ${formatNumber(componentCount)} component bugs`}`}</b></div>
-      <div><span>Recent activity</span><b>{days == null || Number(days) >= 9999 ? 'Unavailable' : `${formatNumber(days)} days ago`}</b></div>
+      <div><span>Score margin vs. #2</span>
+        <b>{marginIsIdentified ? formatScore(item.confidence) : 'Unavailable for this saved record'}</b><small className="metric-caption">Uncalibrated score margin, not a probability.</small></div>
+      <div><span>Expertise match</span><b>{expertiseValue == null ? 'Unavailable' : `${formatScore(expertiseValue)} match`}</b><small className="metric-caption">{componentCount == null ? 'Component history unavailable' : `${formatNumber(componentCount)} resolved bugs in this component`}</small></div>
+      <div><span>Ranking recency</span><b>{activityUnavailable ? (hasHistoricalRecency ? `${formatNumber(Math.round(historicalDays))} days ago (Dataset)` : 'No dated history') : `${formatNumber(days)} days ago${Number(evidence.component_resolved_count || 0) > 0 ? ' · Component' : Number(evidence.product_resolved_count || 0) > 0 ? ' · Product' : ''}`}</b>
+        {activityUnavailable && <small className="metric-caption">{hasHistoricalRecency ? 'Most recent resolved issue across all components.' : `${generalRecencyUnavailableReason(evidence)} Dataset history checked.`}</small>}</div>
       <div><span>Open workload</span><b>{workload == null ? 'Unknown' : `${formatNumber(workload)} open bugs`}</b></div>
     </div>
+    <details className="recent-activity-panel">
+      <summary><Clock3 size={15}/><span>Recent activity</span><small>Dataset history</small></summary>
+      {hasHistoricalRecency
+        ? <div className="recent-activity-content">
+          <p><b>Last dataset resolution:</b> {formatDate(historicalActivity.last_activity_at)} ({formatNumber(Math.round(historicalDays))} days before this report).</p>
+          <p><b>Across all components:</b> {formatNumber(activityHistory.total_resolved_bugs || 0)} dated resolved bugs · {formatNumber(activityHistory.resolved_last_30_days || 0)} in 30 days · {formatNumber(activityHistory.resolved_last_90_days || 0)} in 90 days.</p>
+          {recentBugs.length > 0 && <ul className="recent-bug-list">{recentBugs.map((bug, bugIndex) => <li key={`${bug.bug_id}-${bugIndex}`}>
+            <span className="id-pill">#{bug.bug_id}</span><b>{bug.title || 'Untitled resolved bug'}</b>
+            <small>{[bug.product, bug.component].filter(Boolean).join(' · ') || 'Component unavailable'} · {formatDate(bug.resolved_at)}</small>
+          </li>)}</ul>}
+        </div>
+        : <p className="recent-activity-empty">No resolved bug timestamp is available in the dataset before this report.</p>}
+    </details>
     <details className="disclosure detail-reasons" open>
       <summary>Reasons returned by the API</summary>
       {explanations.length ? <ul className="explanation-list">{explanations.map((reason, reasonIndex) => <li key={`${reason.feature || 'reason'}-${reasonIndex}`}>
@@ -778,11 +1053,158 @@ function RecommendationDetailRow({ item, bugId, scoreRatio }) {
         {reason.feature && <small>{reason.feature}{reason.value != null ? `: ${formatEvidenceValue(reason.value)}` : ''}</small>}
       </li>)}</ul> : <p className="muted-copy">No explanation details were returned for this recommendation.</p>}
     </details>
-    <SavedRecommendationFeedback recommendation={item} bugId={bugId}/>
+    <SavedRecommendationFeedback recommendation={item} bugId={bugId} assigned={assigned} accepting={accepting} closed={closed} onAccept={onAccept}/>
   </article>
 }
 
-function SavedRecommendationFeedback({ recommendation, bugId }) {
+function RecommendationShortlist({ recommendations, resetKey, allowAll = false, children, bugId, assignmentState = {}, onAssignmentClosed = () => {} }) {
+  const [visibleCount, setVisibleCount] = useState(5)
+  const [selectedIds, setSelectedIds] = useState([])
+  const [dialogOpen, setDialogOpen] = useState(false)
+  const [assignedIds, setAssignedIds] = useState(assignmentState.assigned_developer_ids || [])
+  const [bugClosed, setBugClosed] = useState(Boolean(assignmentState.closed))
+  const [bugAssignee, setBugAssignee] = useState(assignmentState.assignee || '')
+  const [pendingIds, setPendingIds] = useState([])
+  const [permissionState, setPermissionState] = useState(assignmentState.permission_state || 'not_requested')
+  const [assignmentError, setAssignmentError] = useState('')
+  const [assignmentLoading, setAssignmentLoading] = useState(false)
+  const assignmentRequestLock = useRef(null)
+  if (!assignmentRequestLock.current) assignmentRequestLock.current = createAssignmentLock()
+  const dialogRef = useRef(null)
+  const visible = visibleShortlist(recommendations, visibleCount)
+  const selectedItems = recommendations.filter(item => selectedIds.includes(item.developer_id))
+
+  useEffect(() => {
+    setVisibleCount(5)
+    setSelectedIds([])
+    setDialogOpen(false)
+    setAssignedIds(assignmentState.assigned_developer_ids || [])
+    setBugClosed(Boolean(assignmentState.closed))
+    setBugAssignee(assignmentState.assignee || '')
+    setPendingIds([])
+    setPermissionState(assignmentState.permission_state || 'not_requested')
+    setAssignmentError('')
+  }, [resetKey])
+
+  useEffect(() => {
+    const dialog = dialogRef.current
+    if (!dialog) return
+    if (dialogOpen && !dialog.open) dialog.showModal()
+    if (!dialogOpen && dialog.open) dialog.close()
+  }, [dialogOpen])
+
+  const toggleDeveloper = developerId => setSelectedIds(current => (
+    current.includes(developerId)
+      ? current.filter(value => value !== developerId)
+      : [...current, developerId]
+  ))
+  const proceed = () => {
+    if (bugClosed || !selectedItems.length) return
+    acceptSelected()
+  }
+  const cancelMultipleSelection = event => {
+    event?.preventDefault?.()
+    setDialogOpen(false)
+    setPendingIds([])
+  }
+  const confirmMultipleSelection = () => {
+    submitAssignment(pendingIds, true)
+  }
+  const submitAssignment = async (developerIds, approveMultiple = false) => {
+    if (bugClosed) return
+    let payload
+    try {
+      payload = assignmentPayload(bugId, recommendations, developerIds, approveMultiple)
+    } catch (error) {
+      setAssignmentError(error.message)
+      return
+    }
+    if (!assignmentRequestLock.current.acquire()) return
+    setAssignmentLoading(true)
+    setAssignmentError('')
+    try {
+      const response = await api('/assignments/accept', {
+        method: 'POST',
+        body: JSON.stringify(payload),
+      })
+      if (response.permission_required) {
+        if (response.permission_state !== 'permission_pending') throw new Error('The server did not create a pending approval state.')
+        setPermissionState(response.permission_state)
+        setPendingIds(payload.developer_ids)
+        setDialogOpen(true)
+        return
+      }
+      if (response.assigned !== true || !Array.isArray(response.developer_ids)
+          || response.developer_ids.length !== payload.developer_ids.length
+          || payload.developer_ids.some(id => !response.developer_ids.includes(id))) {
+        throw new Error('The server response did not confirm the requested assignment.')
+      }
+      setPermissionState(response.permission_state || 'not_requested')
+      setAssignedIds(response.developer_ids)
+      setBugClosed(Boolean(response.closed ?? response.bug_status === 'CLOSED'))
+      setBugAssignee(response.assignee || response.developer_ids[0] || '')
+      onAssignmentClosed(response.assignee || response.developer_ids[0])
+      setPendingIds([])
+      setDialogOpen(false)
+    } catch (error) {
+      if (error?.status === 409) { setBugClosed(true); onAssignmentClosed('') }
+      setAssignmentError(readableError(error))
+    } finally {
+      assignmentRequestLock.current.release()
+      setAssignmentLoading(false)
+    }
+  }
+  const acceptDeveloper = developerId => submitAssignment([...new Set([...assignedIds, developerId])], false)
+  const acceptSelected = () => {
+    if (!selectedIds.length) return
+    submitAssignment([...new Set([...assignedIds, ...selectedIds])], false)
+  }
+  const selectedNames = selectedItems.map(item => item.name || item.developer_name || item.developer_id)
+
+  return <>
+    <section className="surface-card shortlist-tools" aria-label="Developer selection">
+      <div className="shortlist-tools-main">
+        <div><h3>Assign from the ranked shortlist</h3><p>One developer is assigned directly. Multiple developers require explicit approval.</p></div>
+        <div className="shortlist-size-buttons" role="group" aria-label="Number of recommendations to display">
+          {[5, 10].map(size => <button type="button" key={size} className={`button button-quiet${visibleCount === size ? ' selected' : ''}`} aria-pressed={visibleCount === size} disabled={recommendations.length < size} onClick={() => setVisibleCount(size)}>Top {size}</button>)}
+          {allowAll && recommendations.length > 10 && <button type="button" className={`button button-quiet${visibleCount >= recommendations.length ? ' selected' : ''}`} aria-pressed={visibleCount >= recommendations.length} onClick={() => setVisibleCount(recommendations.length)}>All {recommendations.length}</button>}
+        </div>
+      </div>
+      {recommendations.length < visibleCount && <small className="muted-copy">Showing all {recommendations.length} candidates returned. Choose a larger shortlist before submission to receive more.</small>}
+      <div className="shortlist-proceed">
+        <span>{selectedItems.length ? `Selected: ${selectedNames.join(', ')}` : 'Select one or more ranked candidates below.'}</span>
+        <button type="button" className="button button-secondary shortlist-proceed-button" disabled={bugClosed || !selectedItems.length || assignmentLoading} onClick={proceed}>
+          {assignmentLoading ? 'Saving…' : selectedItems.length > 1 || assignedIds.length ? 'Review multiple assignment' : 'Assign selected developer'}
+        </button>
+      </div>
+      {bugClosed && <p className="selection-confirmed" role="status"><b>Closed</b>{bugAssignee ? ` · Assigned to ${bugAssignee}` : ' · This bug report is no longer open for acceptance.'}</p>}
+      {!bugClosed && permissionState !== 'not_requested' && <p className="selection-confirmed" role="status">Assignment permission: {humanize(permissionState)}{assignedIds.length ? ` · Assigned: ${assignedIds.join(', ')}` : ''}</p>}
+      {assignmentError && <p className="feedback-error" role="alert">Assignment could not be saved: {assignmentError}</p>}
+    </section>
+    <div className={allowAll ? 'jdt-recommendation-list' : 'detail-recommendation-list'}>
+      {visible.map((item, index) => children(item, index, selectedIds.includes(item.developer_id), () => { if (!bugClosed) toggleDeveloper(item.developer_id) }, assignedIds.includes(item.developer_id), () => acceptDeveloper(item.developer_id), assignmentLoading, bugClosed))}
+    </div>
+    <dialog ref={dialogRef} className="selection-dialog" aria-labelledby={`selection-dialog-title-${resetKey}`} onCancel={cancelMultipleSelection}>
+      <h2 id={`selection-dialog-title-${resetKey}`}>Approve multiple assignment?</h2>
+      <p>Multiple developers cannot be assigned without your approval. Approving records permission and assigns the listed developers to this bug.</p>
+      <ul>{pendingIds.map(id => { const item = recommendations.find(candidate => candidate.developer_id === id); return <li key={id}>{item?.name || item?.developer_name || id}</li> })}</ul>
+      <div className="selection-dialog-actions">
+        <button type="button" className="button button-quiet" onClick={cancelMultipleSelection}>Cancel</button>
+        <button type="button" className="button button-primary" disabled={assignmentLoading} onClick={confirmMultipleSelection}>Approve and assign selected developers</button>
+      </div>
+    </dialog>
+  </>
+}
+
+function DeveloperSelectionCheckbox({ item, selected, onToggle, disabled = false }) {
+  const label = item.name || item.developer_name || item.developer_id || 'developer'
+  return <label className="developer-select-control">
+    <input type="checkbox" checked={Boolean(selected)} onChange={onToggle} disabled={disabled} aria-label={`Select ${label}`}/>
+    <span>Select</span>
+  </label>
+}
+
+function SavedRecommendationFeedback({ recommendation, bugId, assigned = false, accepting = false, closed = false, onAccept = () => {} }) {
   // The GET recommendation response currently contains no prior feedback, so this selection is session-only.
   const [feedback, setFeedback] = useState(recommendation.feedback?.action || recommendation.feedback_action || '')
   const [error, setError] = useState('')
@@ -815,15 +1237,20 @@ function SavedRecommendationFeedback({ recommendation, bugId }) {
   return <div className="feedback-control detail-feedback">
     <span>Was this recommendation useful?</span>
     <div>
-      <button type="button" className={`button button-secondary${feedback === 'accepted' ? ' selected' : ''}`}
-        aria-pressed={feedback === 'accepted'} disabled={sending || !recommendationId}
-        onClick={() => submitFeedback('accepted')}>{feedback === 'accepted' ? 'Accepted' : 'Accept'}</button>
+      <button type="button" className={`button button-secondary${assigned || feedback === 'accepted' ? ' selected' : ''}`}
+        aria-pressed={assigned || feedback === 'accepted'} aria-busy={accepting}
+        disabled={sending || acceptButtonDisabled({ assigned, loading: accepting, hasRecommendationId: Boolean(recommendationId), closed })}
+        onClick={event => { event.preventDefault(); event.stopPropagation(); onAccept() }}>
+        {assigned ? 'Assigned' : closed ? 'Closed' : accepting ? 'Assigning…' : feedback === 'accepted' ? 'Accepted' : 'Accept'}
+      </button>
       <button type="button" className={`button button-secondary${feedback === 'rejected' ? ' selected' : ''}`}
         aria-pressed={feedback === 'rejected'} disabled={sending || !recommendationId}
         onClick={() => submitFeedback('rejected')}>{feedback === 'rejected' ? 'Rejected' : 'Reject'}</button>
     </div>
     {sending && <small role="status">Sending feedback…</small>}
-    {feedback && <small className="feedback-session-note">{feedback === 'accepted' ? 'Accepted' : 'Rejected'} for this session. This API response does not return saved feedback after reload.</small>}
+    {assigned && <small className="feedback-session-note">Assignment is recorded for this bug.</small>}
+    {closed && !assigned && <small className="feedback-session-note">This bug report is closed and no longer open for acceptance.</small>}
+    {!assigned && feedback === 'accepted' && <small className="feedback-session-note">Accepted for this session.</small>}
     {error && <small className="feedback-error" role="alert">Feedback could not be saved: {error}</small>}
   </div>
 }
@@ -831,7 +1258,8 @@ function SavedRecommendationFeedback({ recommendation, bugId }) {
 function LegacyRecommendation({ item, bugId, scoreRatio }) {
   const evidence = item.feature_evidence || {}
   const expertise = evidence.component_resolved_count ?? evidence.temporal_component_resolved_count
-  const daysSinceActivity = evidence.days_since_last_activity
+  const daysSinceActivity = evidence.days_since_last_activity ?? evidence.days_since_last
+  const activityUnavailable = daysSinceActivity == null || !Number.isFinite(Number(daysSinceActivity)) || Number(daysSinceActivity) >= 9999
   const openWorkload = evidence.open_bug_count
   return <article className="surface-card legacy-rec-card">
     <div className="rec-card-top"><RankBadge rank={item.rank}/><StatusBadge status={item.status}/></div>
@@ -840,7 +1268,8 @@ function LegacyRecommendation({ item, bugId, scoreRatio }) {
     <div className="legacy-score-pair"><div><span>Final score</span><b>{formatScore(item.final_score)}</b></div><div><span>Confidence field</span><b>{formatScore(item.confidence_score ?? item.confidence)}</b></div></div>
     <div className="recommendation-evidence">
       <div><span>Expertise match</span><b>{expertise == null ? 'Unavailable' : `${formatNumber(expertise)} component resolutions`}</b></div>
-      <div><span>Recent activity</span><b>{daysSinceActivity == null || Number(daysSinceActivity) >= 9999 ? 'Unavailable' : `${formatNumber(daysSinceActivity)} days ago`}</b></div>
+      <div><span>Recent activity</span><b>{activityUnavailable ? 'Unavailable' : `${formatNumber(daysSinceActivity)} days ago`}</b>
+        {activityUnavailable && <small>{generalRecencyUnavailableReason(evidence)}</small>}</div>
       <div><span>Open workload</span><b>{openWorkload == null ? 'Unknown' : formatNumber(openWorkload)}</b></div>
       <div><span>Cold-start</span><b>{evidence.cold_start_flag == null ? 'Unavailable' : Number(evidence.cold_start_flag) > 0 ? 'Yes' : 'No'}</b></div>
     </div>
@@ -965,43 +1394,235 @@ function LegacyDeveloperProfile({ data }) {
   </>
 }
 
-function JdtBugSubmission({ onSubmit, loading }) {
+function JdtBugSubmission({ onSubmit, loading, initialDraft }) {
+  const [metadataValues, setMetadataValues] = useState({ component: '', severity: 'unknown', priority: 'unknown' })
+  const [metadataSources, setMetadataSources] = useState({})
+  const [metadataPreview, setMetadataPreview] = useState(null)
+  const [metadataLoading, setMetadataLoading] = useState(false)
+  const [metadataError, setMetadataError] = useState('')
+  const [titleValue, setTitleValue] = useState('')
+  const [descriptionValue, setDescriptionValue] = useState('')
+  const [documentName, setDocumentName] = useState('')
+  const [componentConfirmed, setComponentConfirmed] = useState(false)
+  useEffect(() => {
+    if (!initialDraft) return
+    const canonicalComponent = JDT_COMPONENTS.find(value => value.toLowerCase() === String(initialDraft.component || '').trim().toLowerCase()) || ''
+    const draftFields = { ...(initialDraft.fields || {}) }
+    if (!canonicalComponent) {
+      draftFields.component = {
+        value: 'unknown', source: 'not_available', basis: 'outside_jdt_component_roster', confidence: 0,
+        evidence: 'The detected component is not in the verified JDT component roster; select the correct JDT component.',
+        requires_confirmation: true,
+      }
+    }
+    setTitleValue(initialDraft.title || '')
+    setDescriptionValue(initialDraft.description || '')
+    setMetadataValues({
+      component: canonicalComponent,
+      severity: initialDraft.severity || 'unknown',
+      priority: initialDraft.priority || 'unknown',
+    })
+    setMetadataSources(initialDraft.metadataSources || {})
+    setMetadataPreview({
+      filename: 'Transferred from General upload review',
+      extracted_title: initialDraft.title || '', extracted_description: initialDraft.description || '',
+      title_metadata: initialDraft.titleMetadata, description_metadata: initialDraft.descriptionMetadata,
+      fields: draftFields, technical_terms: [], error_messages: [], stack_trace_lines: [], technologies: [],
+      document_character_count: (initialDraft.description || '').length,
+    })
+    setDocumentName('Transferred from General upload review')
+    setComponentConfirmed(Boolean(canonicalComponent && initialDraft.componentConfirmed))
+  }, [initialDraft])
+  const analyze = async file => {
+    if (!file) { setMetadataError('Choose a bug report document first.'); return }
+    setMetadataLoading(true)
+    setMetadataError('')
+    try {
+      const result = await uploadBugDocument(file, 'jdt')
+      setMetadataPreview(result)
+      setDocumentName(result.filename)
+      setTitleValue(result.extracted_title || '')
+      setDescriptionValue(result.extracted_description || '')
+      const fields = result.fields || {}
+      setComponentConfirmed(!fields.component?.requires_confirmation && Boolean(fields.component?.value && fields.component.value !== 'unknown'))
+      setMetadataValues(current => {
+        const next = { ...current }
+        for (const field of ['component', 'severity', 'priority']) {
+          if (metadataSources[field] === 'provided_by_user' && current[field]) continue
+          const value = fields[field]?.value
+          next[field] = value && value !== 'unknown' ? String(value) : (field === 'component' ? '' : 'unknown')
+        }
+        return next
+      })
+      setMetadataSources(current => {
+        const next = { ...current }
+        for (const field of ['component', 'severity', 'priority']) {
+          if (current[field] === 'provided_by_user' && metadataValues[field]) continue
+          next[field] = fields[field]?.source || 'not_available'
+        }
+        return next
+      })
+    } catch (error) {
+      setMetadataError(readableError(error))
+    } finally {
+      setMetadataLoading(false)
+    }
+  }
+  const updateMetadata = (field, value) => {
+    setMetadataValues(current => ({ ...current, [field]: value }))
+    setMetadataSources(current => ({ ...current, [field]: value && value !== 'unknown' ? 'provided_by_user' : 'not_available' }))
+    if (field === 'component' && value) setComponentConfirmed(true)
+  }
   return <>
     <PageHeader eyebrow="VERIFIED JDT WORKFLOW" title="JDT bug assignment" text="Submit a Java tooling report to the verified JDT roster and review the evidence-backed ranking." icon={Code2}/>
     <div className="info-banner jdt-info"><ShieldCheck size={18}/><span><b>JDT-specific model</b> Uses Member 2's saved Phase 4 model and verified JDT training history. The prediction timestamp is generated by the server.</span></div>
     <form className="surface-card form-card jdt-form" onSubmit={onSubmit}>
-      <div className="form-section-title"><span className="step-number">01</span><div><h2>Bug report</h2><p>Required fields are marked with an asterisk.</p></div><span className="form-source"><Database size={14}/> 79 verified candidates</span></div>
+      <div className="form-section-title"><span className="step-number">01</span><div><h2>Upload JDT report</h2><p>Searchable PDF, DOCX, or UTF-8 TXT · maximum 5 MB.</p></div><span className="form-source"><Database size={14}/> 79 verified candidates</span></div>
+      <BugDocumentUpload workflow="jdt" onAnalyze={analyze} onSelected={() => { setMetadataPreview(null); setDocumentName(''); setTitleValue(''); setDescriptionValue(''); setMetadataError(''); setComponentConfirmed(false); setMetadataSources({}); setMetadataValues({ component: '', severity: 'unknown', priority: 'unknown' }) }} loading={metadataLoading} error={metadataError}/>
+      {metadataPreview && <>
+      <div className="document-analysis-summary"><FileText size={17}/><span><b>{documentName}</b><small>{metadataPreview.document_character_count?.toLocaleString()} characters extracted. Upload is processed in memory and not saved.</small></span></div>
+      <div className="form-section-title"><span className="step-number">02</span><div><h2>Review extracted report</h2><p>Confirm the JDT component before scoring candidates.</p></div><span className="form-source"><Database size={14}/> Phase 4 LinearSVC</span></div>
       <div className="form-grid">
         <label className="field"><span className="field-label">Product</span><input value="JDT" readOnly aria-readonly="true"/></label>
-        <label className="field"><span className="field-label">Component<i aria-hidden="true">*</i></span><select name="component" required defaultValue=""><option value="" disabled>Select component</option>{JDT_COMPONENTS.map(value => <option key={value} value={value}>{value}</option>)}</select><small className="field-help">Choose the verified component label from this list.</small></label>
-        <label className="field"><span className="field-label">Severity<i aria-hidden="true">*</i></span><select name="severity" required defaultValue=""><option value="" disabled>Select severity</option>{JDT_SEVERITIES.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-        <label className="field"><span className="field-label">Priority<i aria-hidden="true">*</i></span><select name="priority" required defaultValue=""><option value="" disabled>Select priority</option>{JDT_PRIORITIES.map(value => <option key={value} value={value}>{value}</option>)}</select></label>
-        <div className="span-two"><Field label="Bug title" name="title" required minLength={3} maxLength={500} placeholder="Summarize the behavior in one sentence"/></div>
-        <div className="span-two"><Field label="Description" name="description" textarea maxLength={20000} placeholder="Include steps to reproduce, actual behavior, expected behavior, and relevant context..."/><small className="field-help">Describe the issue clearly. Do not include a prediction timestamp; the server supplies it.</small></div>
+        <div><label className="field"><span className="field-label">Component <MetadataSource source={metadataSourceLabel(metadataSources.component)}/></span><input name="component" value={metadataValues.component || 'Not available'} readOnly aria-readonly="true"/></label><MetadataFieldEvidence metadata={metadataPreview.fields?.component}/><small className="field-help">Component is supplied by document analysis. A missing component prevents JDT ranking.</small></div>
+        <div><label className="field"><span className="field-label">Severity <MetadataSource source={metadataSourceLabel(metadataSources.severity)}/></span><input name="severity" value={metadataValues.severity === 'unknown' ? 'Not available' : metadataValues.severity} readOnly aria-readonly="true"/></label><MetadataFieldEvidence metadata={metadataPreview.fields?.severity}/></div>
+        <div><label className="field"><span className="field-label">Priority <MetadataSource source={metadataSourceLabel(metadataSources.priority)}/></span><input name="priority" value={metadataValues.priority === 'unknown' ? 'Not available' : metadataValues.priority.toUpperCase()} readOnly aria-readonly="true"/></label><MetadataFieldEvidence metadata={metadataPreview.fields?.priority}/></div>
+        <div className="span-two"><label className="field"><span className="field-label">Bug title</span><input name="title" value={titleValue} readOnly required/></label><MetadataFieldEvidence metadata={metadataPreview.title_metadata}/></div>
+        <div className="span-two"><label className="field"><span className="field-label">Description</span><textarea name="description" value={descriptionValue} readOnly required/></label><MetadataFieldEvidence metadata={metadataPreview.description_metadata}/><small className="field-help">The server supplies submission time. No assignee or resolution is created.</small></div>
+        {metadataPreview && <div className="span-two metadata-technical">
+          <div><b>Bug category</b> <span>{metadataPreview.fields?.category?.value === 'unknown' ? 'Not available' : metadataPreview.fields?.category?.value}</span><MetadataFieldEvidence metadata={metadataPreview.fields?.category}/></div>
+          <div><b>Technical keywords</b>{metadataPreview.technical_terms?.length ? <div className="metadata-term-list">{metadataPreview.technical_terms.map(term => <code key={term}>{term}</code>)}</div> : <span>None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.technical_terms_metadata}/></div>
+          <div><b>Error messages</b>{metadataPreview.error_messages?.length ? <ul>{metadataPreview.error_messages.map((line, index) => <li key={index}><code>{line}</code></li>)}</ul> : <span>None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.error_messages_metadata}/></div>
+          <div><b>Stack trace lines</b>{metadataPreview.stack_trace_lines?.length ? <ul>{metadataPreview.stack_trace_lines.slice(0, 8).map((line, index) => <li key={index}><code>{line}</code></li>)}</ul> : <span>None detected</span>}<MetadataFieldEvidence metadata={metadataPreview.stack_trace_metadata}/></div>
+          <div><b>Technologies mentioned</b><span>{metadataPreview.technologies?.length ? metadataPreview.technologies.join(', ') : 'None detected'}</span><MetadataFieldEvidence metadata={metadataPreview.technologies_metadata}/></div>
+        </div>}
         <label className="field topk-field"><span className="field-label">Recommendations to show</span><select name="top_k" defaultValue="5">{[3, 5, 10, 79].map(value => <option key={value} value={value}>{value === 79 ? 'All 79 candidates' : `Top ${value}`}</option>)}</select><small className="field-help">The model scores all 79 candidates before returning this many.</small></label>
       </div>
-      <div className="form-footer"><span><ShieldCheck size={15}/> Your request uses verified JDT profiles, never legacy synthetic history.</span><button className="button button-primary" disabled={loading}>{loading ? <><Loader2 className="spin" size={16}/> Ranking candidates...</> : <>Generate recommendations <ArrowUpRight size={16}/></>}</button></div>
+      <div className="form-footer"><span><ShieldCheck size={15}/> Your request uses verified JDT profiles, never legacy synthetic history.</span><button className="button button-primary" disabled={loading || !jdtComponentCanSubmit(metadataValues.component, metadataPreview.fields?.component, componentConfirmed)}>{loading ? <><Loader2 className="spin" size={16}/> Ranking candidates...</> : <>Generate recommendations <ArrowUpRight size={16}/></>}</button></div>
+      </>}
     </form>
   </>
 }
 
 function JdtResults({ data, onNew }) {
+  const [workload, setWorkload] = useState(null)
+  const [workloadLoading, setWorkloadLoading] = useState(false)
+  const [workloadError, setWorkloadError] = useState('')
+  const [relatedReports, setRelatedReports] = useState([])
+  const [relatedReportsLoading, setRelatedReportsLoading] = useState(false)
+  const [relatedReportsError, setRelatedReportsError] = useState('')
+
+  useEffect(() => {
+    let active = true
+    const loadWorkload = async () => {
+      setWorkloadLoading(true)
+      setWorkloadError('')
+      try {
+        const result = await api('/jdt/workload')
+        if (active) setWorkload(result)
+      } catch (error) {
+        const unavailable = await unavailableWorkloadSnapshot(error)
+        if (active) {
+          setWorkload(unavailable.snapshot)
+          setWorkloadError(unavailable.error)
+        }
+      } finally {
+        if (active) setWorkloadLoading(false)
+      }
+    }
+    void loadWorkload()
+    return () => { active = false }
+  }, [data?.bug?.bug_id])
+
+  useEffect(() => {
+    let active = true
+    const bug = data?.bug
+    setRelatedReports([])
+    setRelatedReportsError('')
+    if (!bug?.title || !bug?.component) {
+      setRelatedReportsLoading(false)
+      return () => { active = false }
+    }
+
+    setRelatedReportsLoading(true)
+    void loadJdtRelatedReports(api, bug).then(result => {
+      if (!active) return
+      setRelatedReports(result.items)
+      setRelatedReportsError(result.error)
+    }).finally(() => {
+      if (active) setRelatedReportsLoading(false)
+    })
+    return () => { active = false }
+  }, [data?.bug?.bug_id, data?.bug?.title, data?.bug?.description, data?.bug?.component])
+
+  const refreshWorkload = async () => {
+    setWorkloadLoading(true)
+    setWorkloadError('')
+    try {
+      setWorkload(await api('/jdt/workload/refresh', { method: 'POST' }))
+    } catch (error) {
+      const unavailable = await unavailableWorkloadSnapshot(error, workload?.items || [])
+      setWorkload(unavailable.snapshot)
+      setWorkloadError(unavailable.error)
+    } finally {
+      setWorkloadLoading(false)
+    }
+  }
+
   if (!data) return <><PageHeader eyebrow="JDT RESULTS" title="JDT recommendations" text="Submit a JDT report to view the ranked candidates."/><section className="surface-card"><EmptyState icon={<Target/>} title="No JDT result selected" text="Start with a JDT bug report to generate recommendations." action={<button className="button button-primary" onClick={onNew}>Submit JDT report</button>}/></section></>
   const recommendations = data.recommendations || []
+  const workloadByDeveloper = new Map((workload?.items || []).map(item => [item.developer_id, item]))
+  const workloadNotice = jdtWorkloadNotice(workload, workloadError)
   return <>
     <PageHeader eyebrow="JDT RECOMMENDATION" title="Recommended developers" text={data.bug?.title || 'Member 2 ranking with Member 3 ordinal utility and evidence support.'} icon={Target} action={<button className="button button-primary" onClick={onNew}><Bug size={16}/> New JDT report</button>}/>
     <div className="result-context"><span className="context-product"><Code2 size={16}/>{data.bug?.product} / {data.bug?.component}</span><span><Clock3 size={15}/> Server time {formatDateTime(data.prediction_timestamp || data.created_at)}</span><span><Users size={15}/>{formatNumber(data.candidate_count)} candidates scored</span></div>
     <div className="score-legend" aria-label="Score definitions"><span><i className="legend-square rank"/>Ordinal rank utility (not probability)</span><span><i className="legend-square margin"/>LinearSVC decision margin (uncalibrated)</span><span><i className="legend-square evidence"/>Heuristic evidence support (uncalibrated)</span></div>
     {recommendations.length === 0 ? <section className="surface-card"><EmptyState icon={<Users/>} title="No recommendations returned" text="The API returned an empty recommendation list."/></section>
-      : <div className="jdt-recommendation-list">{recommendations.map((item, index) => <JdtRecommendation key={item.developer_id} item={item} index={index} bugId={data.bug?.bug_id} scoreRatio={relativeScore(item.ml_score, recommendations.map(rec => rec.ml_score))}/>)}</div>}
-    <section className="surface-card table-card similar-card"><CardHeading icon={<GitBranch/>} title="Similar bug IDs" subtitle="Retrieved examples returned by the recommendation API"/>
-      {data.similar_bugs?.length ? <div className="similar-id-list">{data.similar_bugs.map((bug, index) => <span className="id-pill" key={`${bug.bug_id}-${index}`}>#{bug.bug_id}</span>)}</div> : <EmptyState icon={<GitBranch/>} title="No similar bug IDs returned" text="The current JDT recommender does not provide similar-bug examples."/>}
+      : <RecommendationShortlist recommendations={recommendations} resetKey={data.bug?.bug_id} allowAll>
+        {(item, index, selected, onToggle) => <JdtRecommendation key={item.developer_id} item={item} workload={workloadByDeveloper.get(item.developer_id)} index={index} bugId={data.bug?.bug_id} selected={selected} onToggle={onToggle} scoreRatio={relativeScore(item.ml_score, recommendations.map(rec => rec.ml_score))}/>}
+      </RecommendationShortlist>}
+    <RelatedHistoricalJdtReports
+      items={relatedReports}
+      loading={relatedReportsLoading}
+      error={relatedReportsError}
+    />
+    <section className="surface-card table-card jdt-workload-panel">
+      <div className="table-toolbar">
+        <div><h2>Current workload for the verified JDT roster</h2><p>Informational only; workload does not affect candidate ranking or scores.</p></div>
+        <button className="button button-secondary" type="button" onClick={refreshWorkload} disabled={workloadLoading}>
+          {workloadLoading ? <Loader2 size={15} className="spin"/> : <Activity size={15}/>}
+          {workloadLoading ? 'Refreshing…' : 'Refresh workload'}
+        </button>
+      </div>
+      <div className={`jdt-workload-notice${workload?.verification_status === 'unverified' || workloadError ? ' is-unverified' : ''}`} role="status">
+        <span>{workloadNotice}</span>
+        <span>Source: {workload?.source || 'Eclipse Bugzilla REST API (legacy)'} · Last checked: {formatDateTime(workload?.last_checked_at)}</span>
+        <span>{githubWorkloadLimitation(workload?.items?.length || 79)}</span>
+        <span>Display thresholds: Low 0–4 · Medium 5–9 · High 10+ open bugs.</span>
+      </div>
+      <div className="table-wrap jdt-workload-table-wrap">
+        <table className="data-table">
+          <thead><tr><th>Developer email</th><th>Open JDT bugs</th><th>Workload status</th><th>Last updated</th></tr></thead>
+          <tbody>
+            {(workload?.items || []).map(item => <tr key={item.developer_id}>
+              <td className="mono">{item.developer_id}</td>
+              <td>{item.open_bug_count == null ? 'Unavailable' : formatNumber(item.open_bug_count)}</td>
+              <td><span className={`jdt-workload-pill ${item.status.toLowerCase()}`}>{item.status}</span>{item.explanation && <small className="jdt-workload-explanation">{item.explanation}</small>}</td>
+              <td>{formatDateTime(item.last_updated || workload?.last_checked_at)}</td>
+            </tr>)}
+            {workloadLoading && !workload?.items?.length && <tr><td colSpan="4">Loading workload for the 79 verified JDT developers…</td></tr>}
+            {!workloadLoading && !workload?.items?.length && <tr><td colSpan="4">Unavailable — live Bugzilla data has not yet been verified for the JDT roster.</td></tr>}
+          </tbody>
+        </table>
+      </div>
     </section>
   </>
 }
 
-function JdtRecommendation({ item, index, bugId, scoreRatio }) {
+function JdtRecommendation({ item, workload, index, bugId, scoreRatio, selected, onToggle }) {
   const evidence = item.member2_evidence || item.evidence || {}
+  const recency = componentRecencyPresentation(evidence)
+  const recentActivity = recentActivityPresentation(workload)
   const contributions = item.model_contribution?.feature_group_contributions || {}
   const explanations = Array.isArray(item.explanations) ? item.explanations : []
   const rank = item.final_rank ?? item.rank
@@ -1011,9 +1632,14 @@ function JdtRecommendation({ item, index, bugId, scoreRatio }) {
     : item.candidate_history_status === 'no_component_history'
       ? 'Known developer · no history in this component'
       : 'Verified component history'
+  const workloadCount = workload?.open_bug_count
+  const workloadValue = workloadCount == null ? 'Unavailable' : `${formatNumber(workloadCount)} open`
+  const workloadNote = workload?.explanation
+    || (workload ? `Last updated ${formatDateTime(workload.last_updated)}; informational only.` : 'Live workload is unavailable; not used for ranking.')
   return <article className={`surface-card jdt-result-card${index === 0 ? ' is-top-ranked' : ''}`}>
     <div className="result-card-heading">
       <div className="result-developer"><RankBadge rank={rank}/><div><h2>{item.developer_id}</h2><p>{profileHistory}</p></div></div>
+      <DeveloperSelectionCheckbox item={item} selected={selected} onToggle={onToggle}/>
       <StatusBadge status={item.status}/>
     </div>
     <div className="jdt-score-grid">
@@ -1023,9 +1649,10 @@ function JdtRecommendation({ item, index, bugId, scoreRatio }) {
     </div>
     <ScoreBar label="Relative LinearSVC margin scale (uncalibrated)" value={item.ml_score} ratio={scoreRatio}/>
     <div className="jdt-diagnostics">
-      <Diagnostic icon={<Layers3/>} label="Expertise evidence" value={displayNumber(item.expertise_score ?? item.components?.expertise)}/>
-      <Diagnostic icon={<Clock3/>} label="Recency evidence" value={displayNumber(item.recency_score ?? item.components?.recency)}/>
-      <Diagnostic icon={<Activity/>} label="Workload" value="Unknown" note="Not used for JDT ranking"/>
+      <Diagnostic icon={<Layers3/>} label="Verified historical component expertise" value={displayNumber(item.expertise_score ?? item.components?.expertise)} note="Based on verified JDT training assignments."/>
+      <Diagnostic icon={<Clock3/>} label="Historical component assignment timing" value={recency.value} note={recency.note}/>
+      <Diagnostic icon={<Activity/>} label="Current open JDT workload" value={workload?.status || 'Unavailable'} note={workloadValue}/>
+      <Diagnostic icon={<Clock3/>} label="Recent verified developer activity" value={recentActivity.value} note={recentActivity.note}/>
     </div>
     <details className="disclosure result-evidence-disclosure">
       <summary><span><Layers3 size={16}/> Inspect model contributions and verified evidence</span><ChevronDown size={16}/></summary>
@@ -1045,7 +1672,7 @@ function JdtRecommendation({ item, index, bugId, scoreRatio }) {
       {explanations.length ? <ul className="plain-explanations">{explanations.map((explanation, explanationIndex) => <li key={explanationIndex}><Check size={15}/><span>{typeof explanation === 'string' ? explanation : explanation?.text || JSON.stringify(explanation)}</span></li>)}</ul> : <p className="muted-copy">No explanation text was returned.</p>}
     </details>
     <RecommendationFeedback recommendation={item} bugId={bugId}/>
-    <div className="workload-note"><Activity size={15}/><span><b>Workload: Unknown.</b> JDT results do not use the legacy application workload data.</span></div>
+    <div className="workload-note"><Activity size={15}/><span><b>Current workload: {workload?.status || 'Unavailable'} ({workloadValue}).</b> {workloadNote} Workload is informational and does not affect ranking.</span></div>
   </article>
 }
 

@@ -209,6 +209,59 @@ def test_temporal_features_exclude_future_and_provisional_history():
     assert features.loc["No-History", "component_recency_score"] == 0.0
 
 
+def test_old_component_activity_is_distinct_from_missing_component_history():
+    history = pd.DataFrame([
+        {
+            "bug_id": 1,
+            "created_at": "2009-11-01T00:00:00Z",
+            "assignment_time": "2009-11-02T00:00:00Z",
+            "developer_id": "Old-Core",
+            "component": "Core",
+            "title": "old core report",
+            "description": "verified core history",
+            "label_type": "known_entry",
+        },
+        {
+            "bug_id": 2,
+            "created_at": "2010-03-01T00:00:00Z",
+            "assignment_time": "2010-03-02T00:00:00Z",
+            "developer_id": "Other-Component",
+            "component": "UI",
+            "title": "old UI report",
+            "description": "verified UI history",
+            "label_type": "known_entry",
+        },
+    ])
+    prediction = pd.DataFrame([{
+        "bug_id": 3,
+        "created_at": "2026-12-09T15:56:25.804+05:30",
+        "component": "Core",
+        "title": "new core report",
+        "description": "new compiler issue",
+    }])
+    vectorizer = TfidfVectorizer().fit([
+        "old core report verified core history",
+        "old UI report verified UI history",
+        "new core report new compiler issue",
+    ])
+
+    features = build_temporal_candidate_features(
+        history, prediction, ["Old-Core", "Other-Component"], vectorizer
+    ).set_index("candidate_developer_id")
+    old_history = features.loc["Old-Core"]
+    missing_component = features.loc["Other-Component"]
+
+    assert old_history["days_since_last_component"] > 365
+    assert 0 < old_history["component_recency_score"] < 0.001
+    assert old_history["component_recency_score"] == pytest.approx(
+        np.exp(-old_history["days_since_last_component"] / 365)
+    )
+    assert missing_component["historical_bug_count"] == 1
+    assert missing_component["component_experience_count"] == 0
+    assert missing_component["days_since_last_component"] == ""
+    assert missing_component["component_recency_score"] == 0.0
+
+
 def test_recent_30_and_90_day_activity_use_inclusive_lower_boundary():
     prediction_time = pd.Timestamp("2020-04-01T00:00:00Z")
     offsets = (30, 31, 90, 91)

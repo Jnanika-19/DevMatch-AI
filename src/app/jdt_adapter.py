@@ -39,8 +39,8 @@ class JdtBugRequest(BaseModel):
     component: str = Field(min_length=1, max_length=120)
     title: str = Field(min_length=3, max_length=500)
     description: str = Field(default="", max_length=20000)
-    severity: str = Field(min_length=1, max_length=80)
-    priority: str = Field(min_length=1, max_length=80)
+    severity: str = Field(default="Unknown", min_length=1, max_length=80)
+    priority: str = Field(default="Unknown", min_length=1, max_length=80)
 
     @field_validator("product")
     @classmethod
@@ -62,6 +62,8 @@ class JdtBugRequest(BaseModel):
     @field_validator("severity")
     @classmethod
     def canonical_severity(cls, value: str) -> str:
+        if value.casefold() == "unknown":
+            return "Unknown"
         try:
             return _SEVERITY_BY_CASEFOLD[value.casefold()]
         except KeyError as error:
@@ -72,6 +74,8 @@ class JdtBugRequest(BaseModel):
     @field_validator("priority")
     @classmethod
     def canonical_priority(cls, value: str) -> str:
+        if value.casefold() == "unknown":
+            return "Unknown"
         try:
             return _PRIORITY_BY_CASEFOLD[value.casefold()]
         except KeyError as error:

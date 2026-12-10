@@ -7,6 +7,7 @@ import base64
 import hashlib
 import hmac
 import html
+import inspect
 import logging
 import os
 import re
@@ -14,11 +15,12 @@ import secrets
 import sqlite3
 import time
 from threading import Lock
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode, unquote, urlsplit
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Mapping
+from math import isfinite
 
 from dotenv import load_dotenv
 import yaml
@@ -42,13 +44,59 @@ from fastapi.staticfiles import StaticFiles
 
 from src.app import auth_tokens, db
 from src.app import email_otp
-from src.app.jdt_adapter import JdtBugRequest, recommend_jdt
+from src.app.jdt_adapter import COMPONENTS as JDT_COMPONENTS, JdtBugRequest, RECOMMENDATION_SOURCE as JDT_RECOMMENDATION_SOURCE, recommend_jdt
 from src.app.jdt_registry import JdtDeveloperProfile, JdtRegistryError, load_default_jdt_registry
-from src.app.pipeline import run_pipeline
-from src.app.schemas import BugSubmission, JdtRelatedBugRequest, RecommendationFeedback
+from src.app import jdt_workload
+from src.app.pipeline import _historical_activity_snapshot, _recent_activity_history, run_pipeline
+from src.app.schemas import BugMetadataExtractionRequest, BugSubmission, JdtRelatedBugRequest, RecommendationAssignment, RecommendationFeedback, TaskSubmission, DeveloperMappingRequest, TaskAdminAction
+from src.app.metadata_extraction import extract_bug_metadata
+from src.app.document_analysis import MAX_UPLOAD_BYTES, DocumentAnalysisError, analyze_bug_report_document
 from src.bugsim.jdt_related import JdtRelatedIndexUnavailable, find_jdt_related_bugs
 from src.bugsim.similarity import exclude_query_bug, find_similar
 from src.scoring.engine import final_rank_jdt
+
+GENERAL_RECOMMENDATION_SOURCE = "general_recommender"
+UNKNOWN_RECOMMENDATION_SOURCE = "unknown_legacy"
+
+
+def _recommendation_source(recommendations: list[dict[str, Any]]) -> str:
+    """Return the persisted recommendation workflow, inferring only strong legacy signatures."""
+    if not recommendations:
+        return UNKNOWN_RECOMMENDATION_SOURCE
+
+    declared_sources = [item.get("recommendation_source") for item in recommendations]
+    if any(source is not None for source in declared_sources):
+        if (all(source == JDT_RECOMMENDATION_SOURCE for source in declared_sources)
+                or all(source == GENERAL_RECOMMENDATION_SOURCE for source in declared_sources)):
+            return str(declared_sources[0])
+        return UNKNOWN_RECOMMENDATION_SOURCE
+
+    def is_jdt_record(item: Mapping[str, Any]) -> bool:
+        score = item.get("ml_score")
+        evidence = item.get("member2_evidence") or item.get("evidence")
+        return (
+            isinstance(score, (int, float)) and not isinstance(score, bool)
+            and isfinite(float(score))
+            and item.get("ml_score_type") == "uncalibrated Phase 4 LinearSVC decision margin"
+            and isinstance(evidence, Mapping)
+            and {"verified_component_assignment_count", "days_since_last_component"}.issubset(evidence)
+        )
+
+    def is_general_record(item: Mapping[str, Any]) -> bool:
+        evidence = item.get("feature_evidence")
+        return (
+            "ml_score" not in item
+            and isinstance(evidence, Mapping)
+            and isinstance(item.get("components"), Mapping)
+            and bool({"tfidf_sim", "component_resolved_count", "temporal_component_resolved_count"}
+                     .intersection(evidence))
+        )
+
+    if all(is_jdt_record(item) for item in recommendations):
+        return JDT_RECOMMENDATION_SOURCE
+    if all(is_general_record(item) for item in recommendations):
+        return GENERAL_RECOMMENDATION_SOURCE
+    return UNKNOWN_RECOMMENDATION_SOURCE
 
 CONFIG_PATH = PROJECT_ROOT / "config.yaml"
 with CONFIG_PATH.open("r", encoding="utf-8") as config_file:
@@ -95,6 +143,7 @@ PUBLIC_AUTH_API_PATHS = {
 PUBLIC_AUTH_PATHS = {
     "/auth/google/login",
     "/auth/google/callback",
+    "/logout",
 }
 GOOGLE_AUTHORIZATION_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
@@ -165,11 +214,15 @@ def _public_application_base_url() -> str:
     return f"{parsed.scheme}://{parsed.netloc}".rstrip("/")
 
 
-def _google_frontend_origin(request: Request) -> str:
+def _google_frontend_origin(request: Request, *, callback_hostname: str = "") -> str:
     referer = request.headers.get("referer", "")
     parsed = urlsplit(referer)
     origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else ""
-    return origin if origin in GOOGLE_FRONTEND_ORIGINS else ""
+    if origin not in GOOGLE_FRONTEND_ORIGINS:
+        return ""
+    if callback_hostname and (parsed.hostname or "").lower() != callback_hostname.lower():
+        return ""
+    return origin
 
 
 def _google_login_redirect(origin: str, error: str) -> RedirectResponse:
@@ -216,10 +269,13 @@ def _verify_google_id_token(
     from google.oauth2 import id_token as google_id_token
 
     try:
+        verify_kwargs: dict[str, Any] = {"audience": client_id}
+        if "clock_skew_in_seconds" in inspect.signature(google_id_token.verify_oauth2_token).parameters:
+            verify_kwargs["clock_skew_in_seconds"] = 10
         claims = google_id_token.verify_oauth2_token(
             id_token,
             GoogleAuthRequest(),
-            audience=client_id,
+            **verify_kwargs,
         )
     except GoogleAuthError as error:
         raise ValueError("Google ID token verification failed.") from error
@@ -495,6 +551,9 @@ def _safe_next_path(value: str | None) -> str:
     parsed = urlsplit(value)
     if parsed.scheme or parsed.netloc or not parsed.path.startswith("/") or parsed.path.startswith("//"):
         return "/"
+    normalized_path = parsed.path.rstrip("/") or "/"
+    if normalized_path in {"/login", "/logout"} or normalized_path.startswith("/auth/"):
+        return "/"
     return value
 
 
@@ -584,8 +643,20 @@ class RequestAwareSessionMiddleware:
             (value.decode("latin-1") for name, value in scope.get("headers", []) if name.lower() == b"host"),
             "",
         )
+        forwarded_proto = next(
+            (
+                value.decode("latin-1").split(",", 1)[0].strip().lower()
+                for name, value in scope.get("headers", [])
+                if name.lower() == b"x-forwarded-proto"
+            ),
+            "",
+        )
         hostname = (urlsplit(f"//{host_header}").hostname or "").lower()
-        secure_cookie = hostname not in {"localhost", "127.0.0.1", "::1"} and not hostname.endswith(".localhost")
+        is_https = scope.get("scheme") == "https" or forwarded_proto == "https"
+        secure_cookie = is_https or (
+            hostname not in {"localhost", "127.0.0.1", "::1"}
+            and not hostname.endswith(".localhost")
+        )
         cookie_prefix = f"{SESSION_COOKIE_NAME}=".encode("ascii").lower()
 
         async def send_with_security(message):
@@ -634,9 +705,9 @@ async def lifespan(_app):
 
         logger.info("Configured workspace administrator synchronized.")
     else:
-        logger.warning(
-            "DEVMATCH_ADMIN_PASSWORD_HASH is missing; "
-            "the configured bootstrap admin cannot sign in."
+        logger.info(
+            "DEVMATCH_ADMIN_PASSWORD_HASH is not set; "
+            "bootstrap admin login is disabled while database user accounts remain active."
         )
 
     if not _session_signing_is_configured():
@@ -646,9 +717,9 @@ async def lifespan(_app):
         )
 
     if not email_otp.email_service_is_configured():
-        logger.warning(
-            "Email OTP delivery is unavailable. Configure RESEND_API_KEY "
-            "and, if using a custom sender, RESEND_FROM_EMAIL."
+        logger.info(
+            "Email delivery is not configured (optional while verification is disabled). "
+            "Configure RESEND_API_KEY and RESEND_FROM_EMAIL to enable email links."
         )
 
     yield
@@ -780,19 +851,23 @@ async def login(request: Request):
     _ensure_auth_schema()
     with db.connect() as connection:
         account = connection.execute(
-            "SELECT user_id, password_hash, is_verified FROM auth_users WHERE email = ?",
+            "SELECT user_id, password_hash, is_verified, is_admin FROM auth_users WHERE email = ?",
             (email,),
         ).fetchone()
     if account is not None:
-        account_verified = bool(account["is_verified"])
+        # Mandatory email verification is temporarily disabled for normal login
+        # so both existing unverified accounts and new registrations can sign in.
+        account_allowed = True
         password_matches = _password_matches(password, str(account["password_hash"]))
-        authenticated_user_id = int(account["user_id"]) if account_verified else None
+        authenticated_user_id = int(account["user_id"]) if password_matches else None
+        authenticated_is_admin = bool(account["is_admin"]) if password_matches else False
     else:
         admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "")
         password_matches = bool(admin_hash) and _password_matches(password, admin_hash)
-        account_verified = email_matches
+        account_allowed = email_matches
         authenticated_user_id = None
-    if not (account_verified and password_matches):
+        authenticated_is_admin = bool(email_matches and password_matches)
+    if not (account_allowed and password_matches):
         _prune_login_attempts(client_ip, now)
         failures = _FAILED_LOGIN_ATTEMPTS.setdefault(client_ip, [])
         failures.append(now)
@@ -807,7 +882,11 @@ async def login(request: Request):
         return JSONResponse({"detail": "Email or password is incorrect."}, status_code=401)
 
     request.session.clear()
-    request.session.update({"authenticated": True, "email": email})
+    request.session.update({
+        "authenticated": True,
+        "email": email,
+        "is_admin": authenticated_is_admin,
+    })
     if authenticated_user_id is not None:
         request.session["user_id"] = authenticated_user_id
     _FAILED_LOGIN_ATTEMPTS.pop(client_ip, None)
@@ -818,18 +897,76 @@ async def login(request: Request):
     return JSONResponse({"next": next_path})
 
 
+@app.get("/api/auth/me")
+def authenticated_user(request: Request):
+    """Return the current session's display identity, never authentication secrets."""
+    if not _auth_environment_is_configured() or request.session.get("authenticated") is not True:
+        raise HTTPException(status_code=401, detail="Not authenticated")
+
+    session_email = _normalize_email(request.session.get("email"))
+    session_user_id = request.session.get("user_id")
+    account = None
+    if isinstance(session_user_id, int) and not isinstance(session_user_id, bool):
+        with db.connect() as connection:
+            account = connection.execute(
+                "SELECT name, email FROM auth_users WHERE user_id = ?",
+                (session_user_id,),
+            ).fetchone()
+    if account is None and session_email:
+        with db.connect() as connection:
+            account = connection.execute(
+                "SELECT name, email FROM auth_users WHERE email = ?",
+                (session_email,),
+            ).fetchone()
+
+    if account is not None:
+        name = str(account["name"] or "").strip()
+        if name:
+            return {"name": name, "email": str(account["email"])}
+        session_email = _normalize_email(account["email"]) or session_email
+
+    # Older session cookies could contain only the authenticated flag. Do not
+    # present a generic placeholder as if it identified the signed-in account.
+    if not session_email:
+        raise HTTPException(status_code=401, detail="Please sign in again to identify your account.")
+
+    fallback_name = "Signed-in user"
+    local_name = session_email.split("@", 1)[0]
+    fallback_name = " ".join(
+        part for part in re.split(r"[._-]+", local_name) if part
+    ).title() or fallback_name
+    return {"name": fallback_name, "email": session_email}
+
+
 @app.get("/auth/google/login")
 async def google_login(request: Request):
-    origin = _google_frontend_origin(request)
+    safe_next = _safe_next_path(request.query_params.get("next"))
     if not _auth_environment_is_configured():
         logger.warning("Google Sign-In is unavailable because session signing is not configured.")
-        return _google_login_redirect(origin, "unavailable")
+        return _google_login_redirect(_google_frontend_origin(request), "unavailable")
     try:
         client_id, _, redirect_uri = _google_oauth_settings()
     except ValueError:
         logger.warning("Google Sign-In is unavailable because its server configuration is incomplete or invalid.")
-        return _google_login_redirect(origin, "unavailable")
+        return _google_login_redirect(_google_frontend_origin(request), "unavailable")
 
+    redirect_parts = urlsplit(redirect_uri)
+    callback_hostname = (redirect_parts.hostname or "").lower()
+    request_hostname = (urlsplit(f"//{request.headers.get('host', '')}").hostname or "").lower()
+    loopback_hosts = {"localhost", "127.0.0.1", "::1"}
+    if (
+        request_hostname in loopback_hosts
+        and callback_hostname in loopback_hosts
+        and request_hostname != callback_hostname
+    ):
+        # Browsers do not share session cookies between localhost and 127.0.0.1.
+        # Canonicalize onto the callback host before setting the OAuth state cookie.
+        canonical_login = f"{redirect_parts.scheme}://{redirect_parts.netloc}/auth/google/login"
+        if safe_next != "/":
+            canonical_login += "?" + urlencode({"next": safe_next})
+        return RedirectResponse(canonical_login, status_code=302)
+
+    origin = _google_frontend_origin(request, callback_hostname=callback_hostname)
     state = secrets.token_urlsafe(32)
     nonce = secrets.token_urlsafe(32)
     code_verifier = secrets.token_urlsafe(48)
@@ -841,7 +978,7 @@ async def google_login(request: Request):
     request.session["google_oauth_code_verifier"] = code_verifier
     request.session["google_oauth_started_at"] = int(time.time())
     request.session["google_oauth_frontend_origin"] = origin
-    request.session["google_oauth_next"] = _safe_next_path(request.query_params.get("next"))
+    request.session["google_oauth_next"] = safe_next
     authorization_url = GOOGLE_AUTHORIZATION_ENDPOINT + "?" + urlencode({
         "client_id": client_id,
         "redirect_uri": redirect_uri,
@@ -922,8 +1059,17 @@ async def google_oauth_callback(request: Request):
             email,
             display_name.strip(),
         )
-    except (requests.RequestException, ValueError, KeyError, TypeError, sqlite3.Error):
-        logger.warning("Google Sign-In callback could not authenticate the account.")
+    except (requests.RequestException, ValueError, KeyError, TypeError, sqlite3.Error) as error:
+        if isinstance(error, requests.HTTPError) and error.response is not None:
+            logger.warning(
+                "Google Sign-In callback could not authenticate the account (HTTP %s).",
+                error.response.status_code,
+            )
+        else:
+            logger.warning(
+                "Google Sign-In callback could not authenticate the account (%s).",
+                type(error).__name__,
+            )
         return _google_login_redirect(origin if isinstance(origin, str) else "", "failed")
 
     request.session.clear()
@@ -931,6 +1077,7 @@ async def google_oauth_callback(request: Request):
         "authenticated": True,
         "email": email,
         "user_id": user_id,
+        "is_admin": email == LOGIN_ACCOUNT_EMAIL.strip().casefold(),
     })
     destination = origin + next_path if origin else next_path
     return RedirectResponse(destination, status_code=303)
@@ -976,7 +1123,9 @@ async def register_account(request: Request):
             else:
                 verification_user_id = int(existing["user_id"])
 
-    if verification_user_id is not None:
+    email_service_configured = email_otp.email_service_is_configured()
+    verification_email_sent = False
+    if verification_user_id is not None and email_service_configured:
         try:
             await _issue_auth_email_link(
                 email,
@@ -984,17 +1133,26 @@ async def register_account(request: Request):
                 "email_verification",
                 _client_ip(request),
             )
+            verification_email_sent = True
         except email_otp.EmailServiceNotConfigured:
-            logger.warning("Verification-link email service is not configured.")
+            logger.info("Verification-link email service is not configured; continuing without mandatory email verification.")
         except email_otp.EmailDeliveryFailed as error:
             logger.warning("Verification-link email delivery failed (%s).", str(error))
         except HTTPException as error:
             logger.warning("Verification-link request could not be completed (status=%s).", error.status_code)
         except ValueError:
             logger.error("DEVMATCH_PUBLIC_BASE_URL is missing or invalid.")
+    elif verification_user_id is not None:
+        logger.info("Registration completed without sending a verification link because email delivery is not configured.")
     return JSONResponse(
         {
-            "detail": "If this address is eligible, a verification link may be sent.",
+            "detail": (
+                "If this address is eligible, a verification link may be sent."
+                if email_service_configured
+                else "If this address is eligible, you can sign in now; a verification link is optional while email delivery is unconfigured."
+            ),
+            "verification_required": False,
+            "verification_email_sent": verification_email_sent,
             "expires_in_seconds": auth_tokens.EMAIL_VERIFICATION_TOKEN_TTL_SECONDS,
             "resend_after_seconds": OTP_RESEND_COOLDOWN_SECONDS,
         },
@@ -1092,7 +1250,7 @@ async def forgot_password(request: Request):
                 "SELECT user_id, is_verified FROM auth_users WHERE email = ?",
                 (email,),
             ).fetchone()
-        eligible = account is not None and bool(account["is_verified"])
+        eligible = account is not None
         if eligible:
             reset_user_id = int(account["user_id"])
 
@@ -1205,7 +1363,7 @@ async def reset_password(request: Request):
     with db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         account = connection.execute(
-            "SELECT email FROM auth_users WHERE user_id = ? AND is_verified = 1",
+            "SELECT email FROM auth_users WHERE user_id = ?",
             (user_id,),
         ).fetchone()
         if account is None:
@@ -1249,7 +1407,7 @@ async def reset_password_link(request: Request):
                 "password_reset",
             )
             account = connection.execute(
-                "SELECT email FROM auth_users WHERE user_id = ? AND is_verified = 1",
+                "SELECT email FROM auth_users WHERE user_id = ?",
                 (user_id,),
             ).fetchone()
             if account is None:
@@ -1400,6 +1558,7 @@ def submit_jdt_bug(request: JdtBugRequest,
         serialized = dict(item)
         serialized["member2_rank"] = item["rank"]
         serialized["final_rank"] = item["rank"]
+        serialized["recommendation_source"] = result["recommendation_source"]
         recommendations.append(serialized)
     response = {
         "bug": result["bug"],
@@ -1551,33 +1710,127 @@ def jdt_developer_profile(developer_id: str):
     return {"source": "verified_jdt_training_history", "developer": _jdt_profile_payload(profile)}
 
 
+def _jdt_workload_response(*, force_refresh: bool = False) -> dict[str, Any]:
+    try:
+        return jdt_workload.get_jdt_workload(force_refresh=force_refresh)
+    except (FileNotFoundError, JdtRegistryError) as error:
+        raise HTTPException(
+            status_code=503,
+            detail="The verified JDT developer roster is unavailable.",
+        ) from error
+
+
+@app.get("/api/jdt/workload")
+def jdt_workload_snapshot():
+    """Return informational live workload; this data never affects ranking."""
+    return _jdt_workload_response()
+
+
+@app.post("/api/jdt/workload/refresh")
+def refresh_jdt_workload():
+    """Explicitly refresh the cached Bugzilla workload snapshot."""
+    return _jdt_workload_response(force_refresh=True)
+
+
 @app.get("/api/health")
 def health():
     return {"status": "ok", "model_available": Path("data/processed/ml_model.joblib").exists()}
 
 
+@app.post("/api/metadata/extract")
+def extract_submission_metadata(request: BugMetadataExtractionRequest):
+    """Preview conservative metadata extraction without writing a bug record."""
+    with db.connect() as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT product, component FROM bugs WHERE product IS NOT NULL OR component IS NOT NULL"
+        ).fetchall()
+    products = [str(row["product"]) for row in rows if row["product"]]
+    components = [str(row["component"]) for row in rows if row["component"]]
+    if request.workflow == "jdt":
+        products = ["JDT"]
+        components = list(JDT_COMPONENTS)
+    return extract_bug_metadata(
+        request.title,
+        request.description,
+        products=products,
+        components=components,
+    )
+
+
+@app.post("/api/metadata/analyze-document")
+async def analyze_submission_document(request: Request):
+    """Read and analyze one bounded document upload without saving the file."""
+    declared_length = request.headers.get("content-length")
+    if declared_length:
+        try:
+            if int(declared_length) > MAX_UPLOAD_BYTES:
+                raise HTTPException(status_code=413, detail="The document exceeds the 5 MB upload limit.")
+        except ValueError as error:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length header.") from error
+
+    chunks: list[bytes] = []
+    total = 0
+    async for chunk in request.stream():
+        total += len(chunk)
+        if total > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="The document exceeds the 5 MB upload limit.")
+        chunks.append(chunk)
+
+    encoded_name = request.headers.get("x-upload-filename", "")
+    if not encoded_name:
+        raise HTTPException(status_code=400, detail="The uploaded document filename is missing.")
+    filename = unquote(encoded_name)
+    content_type = request.headers.get("content-type", "")
+    with db.connect() as connection:
+        rows = connection.execute(
+            "SELECT DISTINCT product, component FROM bugs WHERE product IS NOT NULL OR component IS NOT NULL"
+        ).fetchall()
+    products = [str(row["product"]) for row in rows if row["product"]]
+    components = [str(row["component"]) for row in rows if row["component"]]
+    if request.query_params.get("workflow") == "jdt":
+        products = ["JDT"]
+        components = list(JDT_COMPONENTS)
+    try:
+        return analyze_bug_report_document(
+            filename, content_type, b"".join(chunks), products=products, components=components
+        )
+    except DocumentAnalysisError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
+
+
 @app.post("/api/bugs")
-def submit_bug(request: BugSubmission):
+def submit_bug(request: BugSubmission, top_k: int = Query(default=5, ge=5, le=10)):
+    if top_k not in {5, 10}:
+        raise HTTPException(status_code=422, detail="top_k must be 5 or 10.")
     payload = request.model_dump() if hasattr(request, "model_dump") else request.dict()
     payload = {key: (value.strip() if isinstance(value, str) else value) for key, value in payload.items()}
+    if str(payload.get("product") or "").casefold() == "jdt":
+        raise HTTPException(
+            status_code=422,
+            detail="JDT reports must be submitted through the JDT assignment workflow.",
+        )
     payload.update({"title": payload["title"].lower(), "description": payload["description"].lower(),
                     "product": payload["product"].casefold(), "component": payload["component"].casefold(),
                     "created_at": datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
                     "status": "NEW", "resolution": None, "resolved_at": None, "assignee": None,
                     "dupe_of": None})
     try:
-        result = run_pipeline(payload, top_k=5)
+        result = run_pipeline(payload, top_k=top_k)
     except FileNotFoundError as error:
         raise HTTPException(status_code=503, detail=str(error)) from error
     except ValueError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error
+    result["recommendation_source"] = GENERAL_RECOMMENDATION_SOURCE
+    result["shortlist_size"] = top_k
     with db.connect() as connection:
         cursor = connection.execute("""INSERT INTO bugs
             (product,component,severity,priority,title,description,created_at,resolved_at,status,resolution,assignee,dupe_of)
             VALUES (:product,:component,:severity,:priority,:title,:description,:created_at,:resolved_at,:status,:resolution,:assignee,:dupe_of)""", payload)
         bug_id = int(cursor.lastrowid)
         for item in result["recommendations"]:
+            item["recommendation_source"] = GENERAL_RECOMMENDATION_SOURCE
             explanation = {"components": item["components"],
+                           "recommendation_source": GENERAL_RECOMMENDATION_SOURCE,
                            "feature_evidence": item["feature_evidence"],
                            "explanations": item["explanations"],
                            "summary_explanation": item.get("summary_explanation", ""),
@@ -1589,6 +1842,8 @@ def submit_bug(request: BugSubmission):
                            "confidence_type": item.get("confidence_type"),
                            "evidence_confidence": item.get("evidence_confidence"),
                            "cold_start": bool(item.get("cold_start", False)),
+                           "synthetic_historical_activity": item["synthetic_historical_activity"],
+                           "recent_activity_history": item.get("recent_activity_history", {}),
                            "similar_bugs": result["similar_bugs"]}
             connection.execute("""INSERT INTO recommendations
                 (created_at,bug_id,product,component,title,description,rank,developer_id,
@@ -1634,9 +1889,40 @@ def bug_detail(bug_id: int):
     for row in recs:
         item = dict(row)
         explanation = json.loads(item.pop("explanation_json"))
+        if ("synthetic_historical_activity" not in explanation
+                and str(payload.get("product") or "").casefold() != "jdt"):
+            explanation["synthetic_historical_activity"] = _historical_activity_snapshot(
+                item["developer_id"], payload.get("created_at")
+            )
+        if ("recent_activity_history" not in explanation
+                and str(payload.get("product") or "").casefold() != "jdt"):
+            explanation["recent_activity_history"] = _recent_activity_history(
+                item["developer_id"], payload.get("created_at")
+            )
         item.update(explanation)
         recommendations.append(item)
-    return {"bug": payload, "recommendations": recommendations, "similar_bugs": similar}
+    with db.connect() as connection:
+        assignments = connection.execute(
+            "SELECT developer_id, recommendation_id, state FROM bug_assignments WHERE bug_id=? ORDER BY created_at, developer_id",
+            (bug_id,),
+        ).fetchall()
+        permission = connection.execute(
+            "SELECT developer_ids_json, state FROM assignment_permissions WHERE bug_id=?", (bug_id,)
+        ).fetchone()
+    return {
+        "bug": payload,
+        "recommendations": recommendations,
+        "assignment_state": {
+            "assigned_developer_ids": [row["developer_id"] for row in assignments if row["state"] == "assigned"],
+            "permission_state": permission["state"] if permission else ("single_assignment" if assignments else "not_requested"),
+            "pending_developer_ids": json.loads(permission["developer_ids_json"]) if permission and permission["state"] == "permission_pending" else [],
+            "bug_status": payload.get("status"),
+            "assignee": payload.get("assignee"),
+            "closed": str(payload.get("status") or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"},
+        },
+        "recommendation_source": _recommendation_source(recommendations),
+        "similar_bugs": similar,
+    }
 
 
 @app.get("/api/developers")
@@ -1925,12 +2211,21 @@ def recommendation_results(bug_id: int):
             LEFT JOIN developers d ON d.developer_id = r.developer_id
             WHERE r.bug_id = ? AND (d.developer_id LIKE '%synthetic%' OR d.developer_id LIKE '%example%')""",
             (bug_id,)).fetchone()[0]
+        assignments = connection.execute(
+            "SELECT developer_id, recommendation_id, state FROM bug_assignments WHERE bug_id=? ORDER BY created_at, developer_id",
+            (bug_id,),
+        ).fetchall()
+        permission = connection.execute(
+            "SELECT developer_ids_json, state FROM assignment_permissions WHERE bug_id=?", (bug_id,)
+        ).fetchone()
 
     payload = dict(bug)
     recommendations = []
     for row in recs:
         item = dict(row)
         explanation = json.loads(item.pop("explanation_json")) if item.get("explanation_json") else {}
+        if "recent_activity_history" not in explanation and str(payload.get("product") or "").casefold() != "jdt":
+            explanation["recent_activity_history"] = _recent_activity_history(item["developer_id"], payload.get("created_at"))
         item.update(explanation)
         item["is_demo_data"] = _is_demo_record(item.get("developer_id")) or _is_demo_record(item.get("name"))
         item["record_type"] = "ml_recommendation"
@@ -1940,6 +2235,15 @@ def recommendation_results(bug_id: int):
     return {
         "bug": payload,
         "recommendations": recommendations,
+        "assignment_state": {
+            "assigned_developer_ids": [row["developer_id"] for row in assignments if row["state"] == "assigned"],
+            "permission_state": permission["state"] if permission else ("single_assignment" if assignments else "not_requested"),
+            "pending_developer_ids": json.loads(permission["developer_ids_json"]) if permission and permission["state"] == "permission_pending" else [],
+            "bug_status": payload.get("status"),
+            "assignee": payload.get("assignee"),
+            "closed": str(payload.get("status") or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"},
+        },
+        "recommendation_source": _recommendation_source(recommendations),
         "similar_bugs": similar,
         "notice": "These are ML-generated developer recommendations ranked by the BugWise model. They are not confirmed assignments.",
         "demo_data_notice": "Some records contain synthetic identifiers and are marked as DEMO DATA" if demo_check > 0 else None
@@ -1977,6 +2281,101 @@ def create_feedback(request: RecommendationFeedback):
         "action": request.action,
         "created_at": created_at,
     }
+
+
+@app.post("/api/assignments/accept")
+def accept_recommendation_assignment(payload: RecommendationAssignment, http_request: Request):
+    """Assign one recommended developer; require explicit approval for multiple developers."""
+    if len(payload.developer_ids) != len(payload.recommendation_ids) or len(set(payload.developer_ids)) != len(payload.developer_ids):
+        raise HTTPException(status_code=422, detail="Provide one unique developer for each recommendation.")
+    if len(payload.developer_ids) == 1 and payload.approve_multiple:
+        raise HTTPException(status_code=422, detail="Multiple-assignment approval is only valid for multiple developers.")
+    actor = str(http_request.session.get("user_id") or http_request.session.get("email") or "").strip()
+    if not actor:
+        raise HTTPException(status_code=401, detail="An authenticated user session is required.")
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    requested_developers_json = json.dumps(payload.developer_ids, separators=(",", ":"))
+    try:
+        with db.connect() as connection:
+            # Serialize duplicate Accept clicks and approval transitions.
+            connection.execute("BEGIN IMMEDIATE")
+            bug = connection.execute("SELECT bug_id,status,assignee FROM bugs WHERE bug_id=?", (payload.bug_id,)).fetchone()
+            if bug is None:
+                raise HTTPException(status_code=404, detail="Bug not found.")
+            assigned_rows = connection.execute(
+                "SELECT developer_id FROM bug_assignments WHERE bug_id=? AND state='assigned' ORDER BY created_at,developer_id",
+                (payload.bug_id,),
+            ).fetchall()
+            assigned_ids = [row["developer_id"] for row in assigned_rows]
+            for developer_id, recommendation_id in zip(payload.developer_ids, payload.recommendation_ids):
+                recommendation = connection.execute(
+                    "SELECT rec_id FROM recommendations WHERE rec_id=? AND bug_id=? AND developer_id=?",
+                    (recommendation_id, payload.bug_id, developer_id),
+                ).fetchone()
+                if recommendation is None:
+                    raise HTTPException(status_code=404, detail="Recommendation not found for this bug and developer.")
+            already_closed = str(bug["status"] or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"}
+            if already_closed or assigned_ids or bug["assignee"]:
+                # Retries by the same developer are idempotent. A different developer
+                # must never turn an existing single assignment into a second one.
+                effective_assignee = bug["assignee"] or (assigned_ids[0] if assigned_ids else "")
+                if (len(payload.developer_ids) == 1 and payload.developer_ids[0] == effective_assignee
+                        and (not assigned_ids or payload.developer_ids[0] in assigned_ids)):
+                    connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (effective_assignee, payload.bug_id))
+                    return {"assigned": True, "permission_required": False, "permission_state": "single_assignment",
+                            "developer_ids": [effective_assignee], "bug_status": "CLOSED", "assignee": effective_assignee}
+                raise HTTPException(status_code=409, detail=f"This bug report is already closed and assigned to {bug['assignee'] or (assigned_ids[0] if assigned_ids else 'another developer')}.")
+            if len(payload.developer_ids) > 1 and not payload.approve_multiple:
+                connection.execute(
+                    "INSERT INTO assignment_permissions (bug_id,developer_ids_json,state,requested_by,updated_at) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(bug_id) DO UPDATE SET developer_ids_json=excluded.developer_ids_json,state=excluded.state,requested_by=excluded.requested_by,updated_at=excluded.updated_at",
+                    (payload.bug_id, requested_developers_json, "permission_pending", actor, now),
+                )
+                return {"assigned": False, "permission_required": True, "permission_state": "permission_pending",
+                        "developer_ids": payload.developer_ids, "message": "Approval is required before assigning multiple developers."}
+            if len(payload.developer_ids) > 1:
+                pending = connection.execute(
+                    "SELECT developer_ids_json,requested_by,state FROM assignment_permissions WHERE bug_id=?",
+                    (payload.bug_id,),
+                ).fetchone()
+                if (pending is None or pending["state"] not in {"permission_pending", "approved"}
+                        or pending["requested_by"] != actor
+                        or pending["developer_ids_json"] != requested_developers_json):
+                    raise HTTPException(
+                        status_code=403,
+                        detail="A matching multi-developer request from this authenticated session must be pending before approval.",
+                    )
+                if pending["state"] == "permission_pending":
+                    connection.execute(
+                        "UPDATE assignment_permissions SET state='approved',updated_at=? WHERE bug_id=?",
+                        (now, payload.bug_id),
+                    )
+            for developer_id, recommendation_id in zip(payload.developer_ids, payload.recommendation_ids):
+                already_assigned = connection.execute(
+                    "SELECT 1 FROM bug_assignments WHERE bug_id=? AND developer_id=? AND state='assigned'",
+                    (payload.bug_id, developer_id),
+                ).fetchone()
+                connection.execute(
+                    "INSERT INTO bug_assignments (bug_id,developer_id,recommendation_id,state,created_at) VALUES (?,?,?,?,?) "
+                    "ON CONFLICT(bug_id,developer_id) DO UPDATE SET recommendation_id=excluded.recommendation_id,state='assigned',created_at=excluded.created_at",
+                    (payload.bug_id, developer_id, recommendation_id, "assigned", now),
+                )
+                if not already_assigned:
+                    connection.execute(
+                        "INSERT INTO feedback (recommendation_id,developer_id,action,created_at) VALUES (?,?,?,?)",
+                        (recommendation_id, developer_id, "accepted", now),
+                    )
+            if len(payload.developer_ids) == 1:
+                connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (payload.developer_ids[0], payload.bug_id))
+            else:
+                # Keep the legacy single-assignee field as the primary while storing
+                # the explicitly approved multi-assignment in bug_assignments.
+                connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (payload.developer_ids[0], payload.bug_id))
+    except sqlite3.Error as error:
+        raise HTTPException(status_code=503, detail="Assignment could not be persisted.") from error
+    return {"assigned": True, "permission_required": False,
+            "permission_state": "approved" if len(payload.developer_ids) > 1 else "single_assignment",
+            "developer_ids": payload.developer_ids, "bug_status": "CLOSED", "assignee": payload.developer_ids[0], "created_at": now}
 
 
 @app.get("/api/explainability/{bug_id}")
@@ -2139,6 +2538,18 @@ def analytics():
 @app.get("/bugs/{bug_id}", include_in_schema=False)
 def recommendation_detail_page(bug_id: int):
     """Serve the compiled React shell for a direct /bugs/{id} page load."""
+    index_path = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
+    if not index_path.is_file():
+        raise HTTPException(status_code=503, detail="Frontend build is unavailable; run the Vite production build.")
+    return FileResponse(index_path, media_type="text/html")
+
+
+@app.get("/evaluation", include_in_schema=False)
+@app.get("/evaluation/", include_in_schema=False)
+@app.get("/settings/scoring", include_in_schema=False)
+@app.get("/settings/scoring/", include_in_schema=False)
+def spa_shell_page():
+    """Serve the compiled React shell for direct loads of client-side routes."""
     index_path = Path(__file__).resolve().parents[2] / "frontend" / "dist" / "index.html"
     if not index_path.is_file():
         raise HTTPException(status_code=503, detail="Frontend build is unavailable; run the Vite production build.")

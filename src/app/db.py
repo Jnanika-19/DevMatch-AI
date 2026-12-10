@@ -50,6 +50,21 @@ CREATE TABLE IF NOT EXISTS feedback (
   action TEXT NOT NULL CHECK(action IN ('accepted', 'rejected')),
   created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS bug_assignments (
+  bug_id INTEGER NOT NULL REFERENCES bugs(bug_id) ON DELETE CASCADE,
+  developer_id TEXT NOT NULL,
+  recommendation_id INTEGER NOT NULL REFERENCES recommendations(rec_id) ON DELETE CASCADE,
+  state TEXT NOT NULL CHECK(state IN ('assigned','permission_pending')),
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (bug_id, developer_id)
+);
+CREATE TABLE IF NOT EXISTS assignment_permissions (
+  bug_id INTEGER PRIMARY KEY REFERENCES bugs(bug_id) ON DELETE CASCADE,
+  developer_ids_json TEXT NOT NULL,
+  state TEXT NOT NULL CHECK(state IN ('permission_pending','approved')),
+  requested_by TEXT NOT NULL DEFAULT '',
+  updated_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS auth_users (
   user_id INTEGER PRIMARY KEY AUTOINCREMENT,
   name TEXT NOT NULL,
@@ -58,6 +73,36 @@ CREATE TABLE IF NOT EXISTS auth_users (
   is_verified INTEGER NOT NULL DEFAULT 0 CHECK(is_verified IN (0, 1)),
   is_admin INTEGER NOT NULL DEFAULT 0 CHECK(is_admin IN (0, 1)),
   created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS workflow_settings (
+  setting_key TEXT PRIMARY KEY, setting_value TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS account_developer_mappings (
+  user_id INTEGER PRIMARY KEY REFERENCES auth_users(user_id) ON DELETE CASCADE,
+  developer_id TEXT NOT NULL UNIQUE REFERENCES developers(developer_id),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS active_tasks (
+  bug_id INTEGER PRIMARY KEY REFERENCES bugs(bug_id),
+  developer_id TEXT NOT NULL REFERENCES developers(developer_id),
+  assigned_at TEXT NOT NULL, deadline_at TEXT NOT NULL, submitted_at TEXT NULL,
+  status TEXT NOT NULL CHECK(status IN ('assigned','in_progress','submitted','reopened','resolved','reassigned')),
+  resolution_summary TEXT NULL, changes_made TEXT NULL, commit_url TEXT NULL, notes TEXT NULL,
+  updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS assignment_history (
+  history_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  bug_id INTEGER NOT NULL REFERENCES bugs(bug_id), event TEXT NOT NULL,
+  actor_user_id INTEGER NULL REFERENCES auth_users(user_id), previous_developer_id TEXT NULL,
+  new_developer_id TEXT NULL, occurred_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS task_notifications (
+  notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
+  user_id INTEGER NOT NULL REFERENCES auth_users(user_id) ON DELETE CASCADE,
+  bug_id INTEGER NOT NULL REFERENCES bugs(bug_id) ON DELETE CASCADE,
+  event_key TEXT NOT NULL, event TEXT NOT NULL, message TEXT NOT NULL,
+  created_at TEXT NOT NULL, read_at TEXT NULL,
+  UNIQUE(user_id,event_key)
 );
 CREATE TABLE IF NOT EXISTS auth_otp_challenges (
   email TEXT NOT NULL,
@@ -78,6 +123,9 @@ CREATE TABLE IF NOT EXISTS auth_otp_rate_limits (
 );
 CREATE INDEX IF NOT EXISTS idx_bugs_created ON bugs(created_at);
 CREATE INDEX IF NOT EXISTS idx_bugs_assignee ON bugs(assignee);
+CREATE INDEX IF NOT EXISTS idx_tasks_developer_status ON active_tasks(developer_id,status,deadline_at);
+CREATE INDEX IF NOT EXISTS idx_assignment_history_bug_time ON assignment_history(bug_id,occurred_at);
+CREATE INDEX IF NOT EXISTS idx_notifications_user_created ON task_notifications(user_id,created_at);
 CREATE INDEX IF NOT EXISTS idx_recs_bug ON recommendations(bug_id, created_at);
 CREATE INDEX IF NOT EXISTS idx_feedback_recommendation ON feedback(recommendation_id, created_at);
 """
@@ -120,7 +168,18 @@ def _migrate_auth_email_tokens(connection: sqlite3.Connection) -> None:
         connection.commit()
 
 
+def _migrate_assignment_permissions(connection: sqlite3.Connection) -> None:
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(assignment_permissions)")}
+    if "requested_by" not in columns:
+        connection.execute(
+            "ALTER TABLE assignment_permissions ADD COLUMN requested_by TEXT NOT NULL DEFAULT ''"
+        )
+
+
 def init_db(path: str | Path | None = None) -> None:
     with connect(path) as connection:
         connection.executescript(SCHEMA)
         _migrate_auth_email_tokens(connection)
+        _migrate_assignment_permissions(connection)
+        now = __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat().replace('+00:00','Z')
+        connection.execute("INSERT OR IGNORE INTO workflow_settings(setting_key,setting_value,updated_at) VALUES ('default_deadline_days','7',?)", (now,))

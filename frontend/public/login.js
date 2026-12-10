@@ -126,18 +126,24 @@
       showFeedback(validationMessage);
       return;
     }
-    setFormBusy(form, true, "Sending verification link…");
+    setFormBusy(form, true, "Creating account…");
     showFeedback("");
     try {
-      await postJson("/api/auth/register", {
+      const response = await postJson("/api/auth/register", {
         name: form.elements.name.value,
         email: form.elements.email.value,
         password,
         confirm_password: form.elements.confirm_password.value,
       });
-      document.getElementById("success-heading").textContent = "Check your email";
-      document.getElementById("success-message").textContent =
-        "If this address can be registered, a verification link may be sent. Check your inbox and spam folder.";
+      if (response.verification_email_sent) {
+        document.getElementById("success-heading").textContent = "Check your email";
+        document.getElementById("success-message").textContent =
+          "If this address can be registered, a verification link may be sent. You can also sign in now.";
+      } else {
+        document.getElementById("success-heading").textContent = "Account ready";
+        document.getElementById("success-message").textContent =
+          "If this address was available, your account has been created. You can sign in now.";
+      }
       showScreen("success");
     } catch (error) {
       showFeedback(error.message);
@@ -212,6 +218,11 @@
     loginForm.querySelectorAll("input, button").forEach(control => { control.disabled = true; });
   } else if (expiredConfigurationNotice) {
     showFeedback(expiredConfigurationNotice);
+  }
+
+  const googleSignInLink = document.querySelector(".google-signin");
+  if (googleSignInLink && loginForm?.elements?.next?.value && loginForm.elements.next.value !== "/") {
+    googleSignInLink.href = `/auth/google/login?${new URLSearchParams({ next: loginForm.elements.next.value }).toString()}`;
   }
 
   const oauthError = new URLSearchParams(window.location.search).get("oauth_error");

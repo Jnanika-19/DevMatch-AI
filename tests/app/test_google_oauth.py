@@ -236,3 +236,36 @@ def test_existing_verified_password_account_is_reused_by_google(
     assert len(accounts) == 1
     assert accounts[0]["name"] == "Existing Name"
     assert accounts[0]["password_hash"] == password_hash
+
+
+def test_google_login_canonicalizes_localhost_to_callback_host_and_completes_flow(
+    google_oauth_config,
+    monkeypatch,
+):
+    monkeypatch.setattr(main, "_exchange_google_authorization_code", lambda *args: "test-only-id-token")
+    monkeypatch.setattr(main, "_verify_google_id_token", valid_claims)
+    with ASGITestClient(main.app, authenticated=False) as client:
+        first_hop = client.request(
+            "GET",
+            "/auth/google/login?next=%2Fevaluation",
+            headers={"host": "localhost:5173", "referer": "http://localhost:5173/login"},
+        )
+        assert first_hop.status_code == 302
+        assert first_hop.headers["location"] == "http://127.0.0.1:8000/auth/google/login?next=%2Fevaluation"
+
+        second_hop = client.request(
+            "GET",
+            "/auth/google/login?next=%2Fevaluation",
+            headers={"host": "127.0.0.1:8000", "referer": "http://localhost:5173/login"},
+        )
+        assert second_hop.status_code == 302
+        query = parse_qs(urlsplit(second_hop.headers["location"]).query)
+
+        cb_response = client.request(
+            "GET",
+            f"{main.GOOGLE_CALLBACK_PATH}?state={query['state'][0]}&code=one-time-code",
+            headers={"host": "127.0.0.1:8000"},
+        )
+        assert cb_response.status_code == 303
+        assert cb_response.headers["location"] == "/evaluation"
+        assert client.get("/api/overview").status_code == 200

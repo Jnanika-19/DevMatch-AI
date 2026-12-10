@@ -36,18 +36,50 @@ class JdtRelatedBugRequest(BaseModel):
 
 
 class BugSubmission(BaseModel):
-    product: str = Field(min_length=1, max_length=120)
-    component: str = Field(min_length=1, max_length=120)
+    product: str = Field(default="unknown", min_length=1, max_length=120)
+    component: str = Field(default="unknown", min_length=1, max_length=120)
     title: str = Field(min_length=3, max_length=500)
     description: str = Field(default="", max_length=20000)
     severity: str = Field(default="unknown", max_length=80)
     priority: str = Field(default="unknown", max_length=80)
 
 
+class BugMetadataExtractionRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    title: str = Field(min_length=3, max_length=500)
+    description: str = Field(default="", max_length=20000)
+    workflow: Literal["general", "jdt"] = "general"
+
+
 class RecommendationFeedback(BaseModel):
     recommendation_id: int = Field(gt=0)
     developer_id: str = Field(min_length=1, max_length=255)
     action: Literal["accepted", "rejected"]
+
+
+class RecommendationAssignment(BaseModel):
+    bug_id: int = Field(gt=0)
+    recommendation_ids: list[int] = Field(min_length=1, max_length=10)
+    developer_ids: list[str] = Field(min_length=1, max_length=10)
+    approve_multiple: bool = False
+
+
+class TaskSubmission(BaseModel):
+    resolution_summary: str = Field(min_length=1, max_length=10000)
+    changes_made: str = Field(default="", max_length=20000)
+    commit_url: str | None = Field(default=None, max_length=2000)
+    notes: str = Field(default="", max_length=10000)
+
+
+class DeveloperMappingRequest(BaseModel):
+    user_id: int = Field(gt=0)
+    developer_id: str = Field(min_length=1, max_length=255)
+
+
+class TaskAdminAction(BaseModel):
+    developer_id: str | None = Field(default=None, min_length=1, max_length=255)
+    reason: str = Field(default="", max_length=2000)
 
 
 class ExplanationItem(BaseModel):

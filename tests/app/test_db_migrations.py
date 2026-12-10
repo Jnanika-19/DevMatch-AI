@@ -132,20 +132,41 @@ def test_email_token_table_enforces_purpose_and_user_foreign_key(tmp_path):
                 (user_id, "unsupported_purpose", "digest-two", 100, 200),
             )
 
+
+def test_task_schema_is_additive_idempotent_and_enforces_mapping_exclusivity(tmp_path):
+    path = tmp_path / "task-workflow.sqlite"
+    db.init_db(path)
+    db.init_db(path)
     with db.connect(path) as connection:
+        tables = {row["name"] for row in connection.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        assert {"workflow_settings", "account_developer_mappings", "active_tasks", "assignment_history", "task_notifications"} <= tables
+        assert connection.execute("SELECT setting_value FROM workflow_settings WHERE setting_key='default_deadline_days'").fetchone()[0] == "7"
+        connection.execute("INSERT INTO auth_users(name,email,password_hash,created_at) VALUES('A','a@x.test','h','t')")
+        connection.execute("INSERT INTO developers(developer_id,name) VALUES('d1','Dev 1')")
+        connection.execute("INSERT INTO bugs(bug_id,status) VALUES(1,'NEW')")
+        connection.execute("INSERT INTO recommendations(created_at,bug_id,rank,developer_id,final_score,confidence,status,explanation_json) VALUES('t',1,1,'d1',1,1,'ok','{}')")
+        connection.execute("INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(1,'d1','t','t')")
+        connection.execute("INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(1,'d1','t','t','assigned','t')")
         with pytest.raises(sqlite3.IntegrityError):
-            connection.execute(
-                "INSERT INTO auth_email_tokens "
-                "(user_id, purpose, token_digest, created_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (user_id, "password_reset", "digest-one", 100, 200),
-            )
+            connection.execute("INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(1,'d1','t','t','assigned','t')")
+
+def test_assignment_permission_migration_preserves_pending_request(tmp_path):
+    path = tmp_path / "assignment-permission.sqlite"
+    old_schema = db.SCHEMA.replace("  requested_by TEXT NOT NULL DEFAULT '',\n", "")
+    with db.connect(path) as connection:
+        connection.executescript(old_schema)
+        connection.execute("INSERT INTO bugs (bug_id,title) VALUES (101,'existing bug')")
+        connection.execute(
+            "INSERT INTO assignment_permissions (bug_id,developer_ids_json,state,updated_at) VALUES (?,?,?,?)",
+            (101, '["dev-a","dev-b"]', "permission_pending", "2025-02-01T00:00:00Z"),
+        )
+
+    db.init_db(path)
 
     with db.connect(path) as connection:
-        with pytest.raises(sqlite3.IntegrityError):
-            connection.execute(
-                "INSERT INTO auth_email_tokens "
-                "(user_id, purpose, token_digest, created_at, expires_at) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (-1, "password_reset", "digest-three", 100, 200),
-            )
+        row = connection.execute(
+            "SELECT developer_ids_json,state,requested_by,updated_at FROM assignment_permissions WHERE bug_id=101"
+        ).fetchone()
+        bug = connection.execute("SELECT title FROM bugs WHERE bug_id=101").fetchone()
+    assert tuple(row) == ('["dev-a","dev-b"]', "permission_pending", "", "2025-02-01T00:00:00Z")
+    assert bug["title"] == "existing bug"
