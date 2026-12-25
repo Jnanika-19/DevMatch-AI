@@ -298,17 +298,17 @@ flowchart TD
 - **Recency-Weighted Expertise:** Developers with recent fixes in the target component receive significantly higher temporal expertise scores than developers whose contributions occurred years ago.
 - **Updated Developer Expertise Score:** Evaluated via `temporal_component_resolved_count` and integrated into the final expertise score:
 
-  $$
-  \text{Expertise} = 0.65 \times \text{ML\_Relevance} + 0.35 \times \min(1.0, \frac{\text{Temporal\_Component\_Count}}{5.0})
-  $$
+$$
+\text{Expertise} = 0.65 \times \text{ML\_Relevance} + 0.35 \times \min(1.0, \frac{\text{Temporal\_Component\_Count}}{5.0})
+$$
 
 ### Gap 2: Recent Activity and Workload Awareness
 - **Active Workload Tracking:** Estimates current workload from open issues (`status not in ('RESOLVED', 'VERIFIED', 'CLOSED')`).
 - **Capacity Penalty Decay:** Applies a reciprocal capacity decay:
 
-  $$
-  \text{Workload\_Factor} = \frac{1}{1 + \frac{\text{open\_bug\_count}}{\text{capacity}}}, \quad \text{capacity} = 10
-  $$
+$$
+\text{Workload\_Factor} = \frac{1}{1 + \frac{\text{open\_bug\_count}}{\text{capacity}}}, \quad \text{capacity} = 10
+$$
   Developers with excessive workloads (>10 open bugs) are heavily penalized, while manageable workloads receive favorable factors.
 - **Unknown Workload Handling:** When workload tracking is unavailable (e.g. external contributors), it is assigned a documented neutral factor of $0.80$ (`status = "unknown"`) rather than fabricating data or assuming zero load.
 - **Inactivity Categorization:** Developers are categorized by recency tier (`very_recent` $\le 30$d, `recent` $\le 90$d, `moderate` $\le 180$d, `low` $\le 365$d, `inactive_outdated` $> 365$d).
@@ -342,11 +342,7 @@ flowchart TD
 4. **Candidate Feature Extraction:** Assembles 10 numeric pairwise features: `tfidf_sim`, `component_resolved_count`, `product_resolved_count`, `component_match`, `product_match`, `similar_bug_hits`, `similar_bug_max_sim`, `severity_encoded`, `priority_encoded`, `days_since_last`.
 5. **Feature Selection:** Adaptive mutual information + tree importance selection via GroupKFold CV.
 6. **ML Probability Estimation:** 300-tree RandomForestClassifier outputs assignment probability.
-7. **Scoring Combination:**
-
-   $$
-   \text{Final\_Score} = 0.40 \times \text{Expertise} + 0.20 \times \text{Similar\_Bug} + 0.20 \times \text{Recency} + 0.20 \times \text{Workload}
-   $$
+7. **Scoring Combination:** $\text{Final\_Score} = 0.40 \times \text{Expertise} + 0.20 \times \text{Similar\_Bug} + 0.20 \times \text{Recency} + 0.20 \times \text{Workload}$
 8. **Confidence & Explanations:** Computes evidence coverage confidence and synthesizes explanations.
 9. **Persistence & Return:** Stores results in SQLite and returns Top-K recommendations to the user.
 
