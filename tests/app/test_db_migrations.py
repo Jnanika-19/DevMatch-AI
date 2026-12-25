@@ -170,3 +170,89 @@ def test_assignment_permission_migration_preserves_pending_request(tmp_path):
         bug = connection.execute("SELECT title FROM bugs WHERE bug_id=101").fetchone()
     assert tuple(row) == ('["dev-a","dev-b"]', "permission_pending", "", "2025-02-01T00:00:00Z")
     assert bug["title"] == "existing bug"
+
+
+def test_unified_developer_directory_migration_preserves_tasks_and_mappings(tmp_path):
+    path = tmp_path / "unified-developer-directory.sqlite"
+    old_schema = db.SCHEMA.replace(
+        "developer_id TEXT NOT NULL UNIQUE,\n  created_at TEXT NOT NULL, updated_at TEXT NOT NULL",
+        "developer_id TEXT NOT NULL UNIQUE REFERENCES developers(developer_id),\n  created_at TEXT NOT NULL, updated_at TEXT NOT NULL",
+    ).replace(
+        "developer_id TEXT NOT NULL,\n  assigned_at TEXT NOT NULL",
+        "developer_id TEXT NOT NULL REFERENCES developers(developer_id),\n  assigned_at TEXT NOT NULL",
+    )
+    with db.connect(path) as connection:
+        connection.executescript(old_schema)
+        user_id = connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,created_at) VALUES(?,?,?,?)",
+            ("Mapped JDT developer", "jdt-owner@example.test", "existing-hash", "assigned"),
+        ).lastrowid
+        jdt_user_id = connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,created_at) VALUES(?,?,?,?)",
+            ("JDT developer", "jdt@example.test", "existing-hash", "created"),
+        ).lastrowid
+        connection.execute("INSERT INTO developers(developer_id,name) VALUES('general-id','General name')")
+        connection.execute("INSERT INTO bugs(bug_id,title,status) VALUES(9001,'Existing task','CLOSED')")
+        connection.execute(
+            "INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)",
+            (user_id, "general-id", "created", "updated"),
+        )
+        connection.execute(
+            "INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(?,?,?,?,?,?)",
+            (9001, "general-id", "assigned", "deadline", "assigned", "updated"),
+        )
+        before_mapping = tuple(connection.execute(
+            "SELECT user_id,developer_id,created_at,updated_at FROM account_developer_mappings"
+        ).fetchone())
+        before_task = tuple(connection.execute(
+            "SELECT bug_id,developer_id,assigned_at,deadline_at,status,updated_at FROM active_tasks"
+        ).fetchone())
+
+    db.init_db(path)
+    db.init_db(path)
+    with db.connect(path) as connection:
+        after_mapping = tuple(connection.execute(
+            "SELECT user_id,developer_id,created_at,updated_at FROM account_developer_mappings"
+        ).fetchone())
+        after_task = tuple(connection.execute(
+            "SELECT bug_id,developer_id,assigned_at,deadline_at,status,updated_at FROM active_tasks"
+        ).fetchone())
+        mapping_fks = connection.execute("PRAGMA foreign_key_list(account_developer_mappings)").fetchall()
+        task_fks = connection.execute("PRAGMA foreign_key_list(active_tasks)").fetchall()
+        connection.execute(
+            "INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)",
+            (jdt_user_id, "verified-jdt-id", "new", "new"),
+        )
+        connection.execute(
+            "INSERT INTO bugs(bug_id,title,status) VALUES(9002,'JDT task','CLOSED')"
+        )
+        connection.execute(
+            "INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(?,?,?,?,?,?)",
+            (9002, "verified-jdt-id", "assigned", "deadline", "assigned", "updated"),
+        )
+        assert connection.execute("PRAGMA foreign_key_check").fetchall() == []
+
+    assert after_mapping == before_mapping
+    assert after_task == before_task
+    assert any(row["table"] == "auth_users" for row in mapping_fks)
+    assert all(row["table"] != "developers" for row in mapping_fks)
+    assert any(row["table"] == "bugs" for row in task_fks)
+    assert all(row["table"] != "developers" for row in task_fks)
+
+
+def test_assignment_history_actor_admin_migration_is_additive_and_idempotent(tmp_path):
+    path = tmp_path / "assignment-actor-role.sqlite"
+    old_schema = db.SCHEMA.replace(
+        ",\n  actor_is_admin INTEGER NULL CHECK(actor_is_admin IN (0, 1))", ""
+    )
+    with db.connect(path) as connection:
+        connection.executescript(old_schema)
+        connection.execute("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES('Admin','admin@test','hash',1,1,'t')")
+        connection.execute("INSERT INTO bugs(bug_id,status) VALUES(71,'CLOSED')")
+        connection.execute("INSERT INTO assignment_history(bug_id,event,actor_user_id,new_developer_id,occurred_at,reason) VALUES(71,'accepted',1,'dev-a','t','')")
+    db.init_db(path)
+    db.init_db(path)
+    with db.connect(path) as connection:
+        row = connection.execute("SELECT actor_user_id,new_developer_id,actor_is_admin FROM assignment_history WHERE bug_id=71").fetchone()
+        assert row["actor_user_id"] == 1 and row["new_developer_id"] == "dev-a"
+        assert row["actor_is_admin"] is None

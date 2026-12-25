@@ -1,6 +1,9 @@
 import asyncio
 import json as jsonlib
+from concurrent.futures import ThreadPoolExecutor
 from urllib.parse import urlencode, urlsplit
+
+import pytest
 
 from src.app import db, main
 
@@ -281,6 +284,49 @@ def _seed_recommendation_database(path):
         return int(cursor.lastrowid)
 
 
+def _mapped_assignment_clients(path, developers):
+    password = "TestOnly!Password42"
+    password_hash = main._hash_password(password)
+    clients = {}
+    with db.connect(path) as connection:
+        for developer_id, name in developers:
+            connection.execute(
+                "INSERT INTO developers(developer_id,name) VALUES(?,?)",
+                (developer_id, name),
+            )
+            email = f"{developer_id}@assignment-test.invalid"
+            cursor = connection.execute(
+                "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,0,'test')",
+                (name, email, password_hash),
+            )
+            connection.execute(
+                "INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)",
+                (cursor.lastrowid, developer_id, "test", "test"),
+            )
+            clients[developer_id] = (email, ASGITestClient(main.app, authenticated=False))
+        connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,0,'test')",
+            ("Unmapped test account", "unmapped@assignment-test.invalid", password_hash),
+        )
+    for email, client in [*clients.values(), ("unmapped@assignment-test.invalid", ASGITestClient(main.app, authenticated=False))]:
+        response = client.post("/login", json={"email": email, "password": password})
+        assert response.status_code == 200, response.text
+    return clients
+
+
+def _insert_assignment_recommendation(path, developer_id, rank):
+    with db.connect(path) as connection:
+        cursor = connection.execute(
+            """INSERT INTO recommendations
+            (created_at,bug_id,product,component,title,description,rank,developer_id,
+             final_score,confidence,status,explanation_json)
+            VALUES ('2025-01-01T00:00:00Z',101,'p','ui','Issue title','Issue description',
+                    ?,?,0.7,0.2,'recommended','{}')""",
+            (rank, developer_id),
+        )
+        return int(cursor.lastrowid)
+
+
 def test_detail_endpoints_infer_legacy_workflows_without_using_bug_product(tmp_path, monkeypatch):
     target = tmp_path / "legacy-workflow-sources.db"
     monkeypatch.setattr(db, "DB_PATH", target)
@@ -432,10 +478,16 @@ def test_feedback_post_and_recommendation_get_aliases(tmp_path, monkeypatch):
     assert results.json()["recommendations"][0]["rec_id"] == recommendation_id
     assert results.json()["recommendations"][0]["cold_start"] is False
     assert invalid_action.status_code == 422
+    assignment_state = results.json()["assignment_state"]
+    assert assignment_state["closed"] is False
     with db.connect(target) as connection:
         feedback = connection.execute(
             "SELECT recommendation_id,developer_id,action,created_at FROM feedback ORDER BY feedback_id"
         ).fetchall()
+        assert connection.execute("SELECT COUNT(*) FROM bug_assignments WHERE bug_id=101").fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM assignment_history WHERE bug_id=101").fetchone()[0] == 0
+        bug = connection.execute("SELECT status,assignee FROM bugs WHERE bug_id=101").fetchone()
+        assert bug["status"] == "NEW" and bug["assignee"] is None
     assert [row["action"] for row in feedback] == ["accepted", "rejected"]
     assert all(row["recommendation_id"] == recommendation_id for row in feedback)
 
@@ -445,6 +497,13 @@ def test_first_single_assignment_closes_bug_and_blocks_a_second_developer(tmp_pa
     monkeypatch.setattr(db, "DB_PATH", target)
     first_rec_id = _seed_recommendation_database(target)
     with db.connect(target) as connection:
+        connection.executemany(
+            "INSERT INTO developers(developer_id,name) VALUES(?,?)",
+            [("dev-a", "Developer A"), ("dev-b", "Developer B"), ("dev-c", "Developer C")],
+        )
+        connection.execute("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)", ("Test Admin", main.LOGIN_ACCOUNT_EMAIL.strip().casefold(), main._hash_password("TestOnly!Password42"), 1, 1, "2025-01-01T00:00:00Z"))
+        admin_id = connection.execute("SELECT user_id FROM auth_users WHERE email=?", (main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),)).fetchone()[0]
+        connection.execute("INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)", (admin_id,"dev-a","2025-01-01T00:00:00Z","2025-01-01T00:00:00Z"))
         second = connection.execute(
             """INSERT INTO recommendations (created_at,bug_id,product,component,title,description,
                rank,developer_id,final_score,confidence,status,explanation_json)
@@ -452,6 +511,13 @@ def test_first_single_assignment_closes_bug_and_blocks_a_second_developer(tmp_pa
                2,'dev-b',0.7,0.2,'recommended','{}')"""
         )
         second_rec_id = int(second.lastrowid)
+        third = connection.execute(
+            """INSERT INTO recommendations (created_at,bug_id,product,component,title,description,
+               rank,developer_id,final_score,confidence,status,explanation_json)
+               VALUES ('2025-01-01T00:00:00Z',101,'p','ui','Issue title','Issue description',
+               3,'dev-c',0.6,0.1,'recommended','{}')"""
+        )
+        third_rec_id = int(third.lastrowid)
 
     with ASGITestClient(main.app) as client:
         unauthenticated = ASGITestClient(main.app, authenticated=False)
@@ -471,6 +537,9 @@ def test_first_single_assignment_closes_bug_and_blocks_a_second_developer(tmp_pa
         second = client.post("/api/assignments/accept", json={
             "bug_id": 101, "developer_ids": ["dev-b"], "recommendation_ids": [second_rec_id],
         })
+        third = client.post("/api/assignments/accept", json={
+            "bug_id": 101, "developer_ids": ["dev-c"], "recommendation_ids": [third_rec_id],
+        })
         closed_state = client.get("/recommendations/101").json()["assignment_state"]
 
     assert first.status_code == 200
@@ -478,27 +547,275 @@ def test_first_single_assignment_closes_bug_and_blocks_a_second_developer(tmp_pa
     assert duplicate_first.json()["assigned"] is True
     assert duplicate_first.json()["bug_status"] == "CLOSED"
     assert duplicate_first.json()["assignee"] == "dev-a"
+    assert duplicate_first.json()["assignee_name"] == "Developer A"
+    assert duplicate_first.json()["idempotent"] is True
     assert unauthenticated_accept.status_code == 401
-    assert bypass.status_code == 403
-    assert "pending" in bypass.json()["detail"]
+    assert bypass.status_code == 422
+    assert "exactly one developer" in bypass.json()["detail"]
     assert first.json()["assigned"] is True
     assert first.json()["permission_state"] == "single_assignment"
     assert second.status_code == 409
     assert "already closed" in second.json()["detail"]
-    assert "dev-a" in second.json()["detail"]
+    assert third.status_code == 409
+    assert "already closed" in third.json()["detail"]
     assert closed_state["closed"] is True
     assert closed_state["bug_status"] == "CLOSED"
     assert closed_state["assignee"] == "dev-a"
+    assert closed_state["assignee_name"] == "Developer A"
     assert closed_state["assigned_developer_ids"] == ["dev-a"]
     assert closed_state["permission_state"] == "single_assignment"
     with db.connect(target) as connection:
         bug_state = connection.execute("SELECT assignee,status FROM bugs WHERE bug_id=101").fetchone()
         assert bug_state["assignee"] == "dev-a"
         assert bug_state["status"] == "CLOSED"
+        task = connection.execute("SELECT developer_id,status,assigned_at,deadline_at FROM active_tasks WHERE bug_id=101").fetchone()
+        assert task["developer_id"] == "dev-a" and task["status"] == "assigned"
+        assert task["assigned_at"].endswith("Z") and task["deadline_at"].endswith("Z")
+        assert connection.execute("SELECT COUNT(*) FROM assignment_history WHERE bug_id=101 AND event='accepted'").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM bug_assignments WHERE bug_id=101 AND state='assigned'").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM active_tasks WHERE bug_id=101").fetchone()[0] == 1
         assert connection.execute("SELECT COUNT(*) FROM assignment_permissions WHERE bug_id=101").fetchone()[0] == 0
         assert [row["action"] for row in connection.execute(
             "SELECT action FROM feedback ORDER BY feedback_id").fetchall()] == ["accepted"]
+
+
+def test_mapped_acceptance_is_global_persisted_and_blocks_all_other_developers(tmp_path, monkeypatch):
+    target = tmp_path / "global-exclusive-assignment.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    first_rec_id = _seed_recommendation_database(target)
+    clients = _mapped_assignment_clients(
+        target, [("dev-a", "Developer A"), ("dev-b", "Developer B"), ("dev-c", "Developer C")]
+    )
+    second_rec_id = _insert_assignment_recommendation(target, "dev-b", 2)
+    third_rec_id = _insert_assignment_recommendation(target, "dev-c", 3)
+    client_a = clients["dev-a"][1]
+    client_b = clients["dev-b"][1]
+    client_c = clients["dev-c"][1]
+    unmapped = ASGITestClient(main.app, authenticated=False)
+    assert unmapped.post("/login", json={
+        "email": "unmapped@assignment-test.invalid", "password": "TestOnly!Password42",
+    }).status_code == 200
+
+    initial = client_a.get("/api/recommendations/101").json()["assignment_state"]
+    assert initial["closed"] is False and initial["assigned_developer_ids"] == []
+    # Both unauthorized mapping attempts leave the bug open.
+    spoofed = client_b.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [first_rec_id],
+    })
+    unmapped_attempt = unmapped.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [first_rec_id],
+    })
+    assert spoofed.status_code == unmapped_attempt.status_code == 403
+
+    accepted = client_a.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [first_rec_id],
+    })
+    duplicate = client_a.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [first_rec_id],
+    })
+    blocked_b = client_b.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-b"], "recommendation_ids": [second_rec_id],
+    })
+    blocked_c = client_c.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-c"], "recommendation_ids": [third_rec_id],
+    })
+    reloaded = client_b.get("/api/recommendations/101")
+
+    assert accepted.status_code == 200 and accepted.json()["assignee_name"] == "Developer A"
+    assert duplicate.status_code == 200 and duplicate.json()["idempotent"] is True
+    assert blocked_b.status_code == blocked_c.status_code == 409
+    assert "Developer A" in blocked_b.json()["detail"] and "Developer A" in blocked_c.json()["detail"]
+    assert reloaded.status_code == 200
+    state = reloaded.json()["assignment_state"]
+    assert state["closed"] is True
+    assert state["bug_status"] == "CLOSED"
+    assert state["assignee"] == "dev-a" and state["assignee_name"] == "Developer A"
+    assert state["assigned_developer_ids"] == ["dev-a"]
+    with db.connect(target) as connection:
+        bug = connection.execute("SELECT status,assignee FROM bugs WHERE bug_id=101").fetchone()
+        assert bug["status"] == "CLOSED" and bug["assignee"] == "dev-a"
+        assert connection.execute("SELECT COUNT(*) FROM active_tasks WHERE bug_id=101").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM bug_assignments WHERE bug_id=101 AND state='assigned'").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM assignment_history WHERE bug_id=101 AND event='accepted'").fetchone()[0] == 1
+        assert connection.execute(
+            "SELECT COUNT(*) FROM feedback f JOIN recommendations r ON r.rec_id=f.recommendation_id "
+            "WHERE r.bug_id=101 AND f.action='accepted'"
+        ).fetchone()[0] == 1
+
+
+def test_simultaneous_different_developer_accepts_have_exactly_one_winner(tmp_path, monkeypatch):
+    target = tmp_path / "concurrent-exclusive-assignment.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    first_rec_id = _seed_recommendation_database(target)
+    clients = _mapped_assignment_clients(target, [("dev-a", "Developer A"), ("dev-b", "Developer B")])
+    second_rec_id = _insert_assignment_recommendation(target, "dev-b", 2)
+    request_a = {"bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [first_rec_id]}
+    request_b = {"bug_id": 101, "developer_ids": ["dev-b"], "recommendation_ids": [second_rec_id]}
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        future_a = executor.submit(clients["dev-a"][1].post, "/api/assignments/accept", json=request_a)
+        future_b = executor.submit(clients["dev-b"][1].post, "/api/assignments/accept", json=request_b)
+        response_a, response_b = future_a.result(timeout=15), future_b.result(timeout=15)
+
+    assert sorted([response_a.status_code, response_b.status_code]) == [200, 409]
+    winner = response_a.json() if response_a.status_code == 200 else response_b.json()
+    assert winner["assigned"] is True
+    with db.connect(target) as connection:
+        bug = connection.execute("SELECT status,assignee FROM bugs WHERE bug_id=101").fetchone()
+        assert bug["status"] == "CLOSED" and bug["assignee"] == winner["assignee"]
+        assert connection.execute("SELECT COUNT(*) FROM active_tasks WHERE bug_id=101").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM bug_assignments WHERE bug_id=101 AND state='assigned'").fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM assignment_history WHERE bug_id=101 AND event='accepted'").fetchone()[0] == 1
+
+
+def test_admin_developer_mapping_management_authorization_and_constraints(tmp_path, monkeypatch):
+    target = tmp_path / "developer-mappings.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    db.init_db(target)
+    password = main._hash_password("TestOnly!Password42")
+    with db.connect(target) as connection:
+        connection.executemany("INSERT INTO developers(developer_id,name) VALUES(?,?)", [("dev-a","A"),("dev-b","B")])
+        connection.executemany("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,?,?)", [("Admin",main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),password,1,"t"),("Member","member-mapping@test.invalid",password,0,"t")])
+        admin_id=connection.execute("SELECT user_id FROM auth_users WHERE email=?",(main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),)).fetchone()[0]
+        member_id=connection.execute("SELECT user_id FROM auth_users WHERE email='member-mapping@test.invalid'").fetchone()[0]
+    def login(email):
+        client=ASGITestClient(main.app,authenticated=False)
+        response=client.post("/login",json={"email":email,"password":"TestOnly!Password42"})
+        assert response.status_code==200
+        return client
+    admin=login(main.LOGIN_ACCOUNT_EMAIL)
+    member=login("member-mapping@test.invalid")
+    admin_identity=admin.get("/api/auth/me")
+    member_identity=member.get("/api/auth/me")
+    created=admin.post("/api/admin/developer-mappings",json={"user_id":member_id,"developer_id":"dev-a"})
+    listed=admin.get("/api/admin/developer-mappings")
+    duplicate=admin.post("/api/admin/developer-mappings",json={"user_id":admin_id,"developer_id":"dev-a"})
+    unknown_account=admin.post("/api/admin/developer-mappings",json={"user_id":99999,"developer_id":"dev-b"})
+    unknown_developer=admin.post("/api/admin/developer-mappings",json={"user_id":admin_id,"developer_id":"missing"})
+    changed=admin.post("/api/admin/developer-mappings",json={"user_id":member_id,"developer_id":"dev-b"})
+    forbidden_list=member.get("/api/admin/developer-mappings")
+    forbidden_modify=member.post("/api/admin/developer-mappings",json={"user_id":member_id,"developer_id":"dev-a"})
+    assert created.status_code==200 and listed.status_code==200
+    assert any(row["developer_id"]=="dev-a" for row in listed.json()["items"])
+    assert admin_identity.status_code == member_identity.status_code == 200
+    assert admin_identity.json()["is_admin"] is True
+    assert member_identity.json()["is_admin"] is False
+    assert member_identity.json()["developer_id"] is None
+    assert {"accounts", "developers"} <= listed.json().keys()
+    listed_account = next(row for row in listed.json()["accounts"] if row["user_id"] == member_id)
+    assert listed_account["email"] == "member-mapping@test.invalid"
+    assert "password_hash" not in listed_account and "password" not in listed_account
+    assert duplicate.status_code==409
+    assert unknown_account.status_code==404 and unknown_developer.status_code==404
+    assert changed.status_code==200 and changed.json()["developer_id"]=="dev-b"
+    assert forbidden_list.status_code==forbidden_modify.status_code==403
+    with db.connect(target) as connection:
+        mapping=connection.execute("SELECT developer_id FROM account_developer_mappings WHERE user_id=?",(member_id,)).fetchone()
+        assert mapping["developer_id"]=="dev-b"
+        connection.execute("INSERT INTO bugs(bug_id,status) VALUES(900,'NEW')")
+        connection.execute("INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(900,'dev-b','t','t','assigned','t')")
+    blocked=admin.post("/api/admin/developer-mappings",json={"user_id":member_id,"developer_id":"dev-a"})
+    assert blocked.status_code==409
+
+
+@pytest.mark.parametrize("product", ["General", "JDT"])
+def test_unmapped_admin_can_accept_any_recommended_developer_and_history_records_actor(tmp_path, monkeypatch, product):
+    target = tmp_path / f"admin-any-candidate-{product.lower()}.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    db.init_db(target)
+    if product == "General":
+        with db.connect(target) as connection:
+            connection.execute("INSERT INTO developers(developer_id,name) VALUES('general-dev','General Developer')")
+            connection.execute("INSERT INTO bugs(bug_id,product,title,status) VALUES(401,'General','General issue','NEW')")
+            recommendation_id = connection.execute(
+                "INSERT INTO recommendations(created_at,bug_id,product,rank,developer_id,final_score,confidence,status,explanation_json) VALUES('t',401,'General',1,'general-dev',0.5,0.2,'recommended','{}')"
+            ).lastrowid
+    else:
+        monkeypatch.setattr(main, "load_default_jdt_registry", lambda: type("Registry", (), {"candidate_developer_ids": ("jdt-candidate@example.test",)})())
+        with db.connect(target) as connection:
+            connection.execute("INSERT INTO bugs(bug_id,product,title,status) VALUES(402,'JDT','JDT issue','NEW')")
+            recommendation_id = connection.execute(
+                "INSERT INTO recommendations(created_at,bug_id,product,rank,developer_id,final_score,confidence,status,explanation_json) VALUES('t',402,'JDT',1,'jdt-candidate@example.test',0.5,0.2,'recommended',?)",
+                (jsonlib.dumps({"recommendation_source": main.JDT_RECOMMENDATION_SOURCE}),),
+            ).lastrowid
+    with db.connect(target) as connection:
+        connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)",
+            ("Unmapped admin", "admin-any@example.test", main._hash_password("Admin-Test-Password!42"), 1, 1, "t"),
+        )
+        admin_id = connection.execute("SELECT last_insert_rowid()").fetchone()[0]
+    client = ASGITestClient(main.app, authenticated=False)
+    assert client.post("/login", json={
+        "email": "admin-any@example.test", "password": "Admin-Test-Password!42",
+    }).status_code == 200
+    developer_id = "general-dev" if product == "General" else "jdt-candidate@example.test"
+    bug_id = 401 if product == "General" else 402
+    request_data = {"bug_id": bug_id, "developer_ids": [developer_id], "recommendation_ids": [recommendation_id]}
+    accepted = client.post("/api/assignments/accept", json=request_data)
+    retry = client.post("/api/assignments/accept", json=request_data)
+    state = client.get(f"/api/recommendations/{bug_id}").json()["assignment_state"]
+
+    assert accepted.status_code == 200
+    assert accepted.json()["assignee"] == developer_id
+    assert accepted.json()["accepted_by_user_id"] == admin_id
+    assert accepted.json()["accepted_by_admin"] is True
+    assert retry.status_code == 200 and retry.json()["idempotent"] is True
+    assert state["closed"] is True and state["assignee"] == developer_id
+    assert state["accepted_by_user_id"] == admin_id and state["accepted_by_admin"] is True
+    with db.connect(target) as connection:
+        history = connection.execute(
+            "SELECT actor_user_id,new_developer_id,actor_is_admin,reason FROM assignment_history WHERE bug_id=? AND event='accepted'",
+            (bug_id,),
+        ).fetchone()
+        assert history["actor_user_id"] == admin_id
+        assert history["new_developer_id"] == developer_id
+        assert history["actor_is_admin"] == 1
+        assert history["reason"] == "accepted_by_administrator"
+
+
+def test_admin_accept_rejects_developer_outside_bug_shortlist(tmp_path, monkeypatch):
+    target = tmp_path / "admin-nonshortlisted.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    recommendation_id = _seed_recommendation_database(target)
+    with db.connect(target) as connection:
+        connection.execute("INSERT INTO developers(developer_id,name) VALUES('dev-b','Developer B')")
+        connection.execute("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)", ("Admin", "admin-nonshortlisted@example.test", main._hash_password("Admin-Test-Password!42"), 1, 1, "t"))
+    client = ASGITestClient(main.app, authenticated=False)
+    assert client.post("/login", json={"email": "admin-nonshortlisted@example.test", "password": "Admin-Test-Password!42"}).status_code == 200
+    response = client.post("/api/assignments/accept", json={
+        "bug_id": 101, "developer_ids": ["dev-b"], "recommendation_ids": [recommendation_id],
+    })
+    assert response.status_code == 404
+
+
+def test_unverified_mapped_nonadmin_cannot_accept(tmp_path, monkeypatch):
+    target = tmp_path / "unverified-mapped-accept.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    recommendation_id = _seed_recommendation_database(target)
+    password = main._hash_password("Member-Test-Password!42")
+    with db.connect(target) as connection:
+        connection.execute("INSERT INTO developers(developer_id,name) VALUES('dev-a','Developer A')")
+        cursor = connection.execute("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)", ("Pending", "pending-map@example.test", password, 0, 0, "t"))
+        connection.execute("INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)", (cursor.lastrowid, "dev-a", "t", "t"))
+    client = ASGITestClient(main.app, authenticated=False)
+    assert client.post("/login", json={"email": "pending-map@example.test", "password": "Member-Test-Password!42"}).status_code == 200
+    response = client.post("/api/assignments/accept", json={"bug_id": 101, "developer_ids": ["dev-a"], "recommendation_ids": [recommendation_id]})
+    assert response.status_code == 403
+
+
+def test_assignment_accept_route_registers_post_and_rejects_other_methods(tmp_path, monkeypatch):
+    target = tmp_path / "assignment-route-method.db"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    db.init_db(target)
+    password = main._hash_password("TestOnly!Password42")
+    with db.connect(target) as connection:
+        connection.execute("INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,1,'t')", ("Admin",main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),password))
+    with ASGITestClient(main.app) as client:
+        post_method = client.post("/api/assignments/accept",json={"bug_id":1,"developer_ids":["dev-a"],"recommendation_ids":[1]})
+    registered = [route for route in main.app.routes if route.path == "/api/assignments/accept"]
+    assert len(registered) == 1 and registered[0].methods == {"POST"}
+    assert post_method.status_code != 405
+    assert post_method.status_code == 404  # Route matched POST; bug does not exist.
 
 
 def test_feedback_rejects_unknown_or_mismatched_recommendation(tmp_path, monkeypatch):

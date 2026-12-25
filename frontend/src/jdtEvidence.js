@@ -38,7 +38,8 @@ export function recentActivityPresentation(workloadItem) {
   if (workloadItem?.recent_activity_status === 'verified' && Number.isFinite(parsed)) {
     return {
       value: new Date(parsed).toLocaleString(),
-      note: `Verified from ${workloadItem.activity_source || 'the reported activity source'}.`,
+      note: workloadItem.recent_activity_explanation
+        || `Latest assigned JDT bug update verified from ${workloadItem.activity_source || 'the reported source'}; not personal activity.`,
     }
   }
   return {
@@ -55,7 +56,11 @@ export function jdtWorkloadNotice(snapshot, requestError = '') {
   if (snapshot?.verification_status === 'unverified') {
     const reason = snapshot.items?.find(item => item?.explanation)?.explanation
       || 'The live Eclipse Bugzilla response could not be verified.'
-    return `${reason} Counts remain unavailable, not zero. Check Eclipse service availability and retry Refresh after the live REST API is restored.`
+    const htmlResponse = reason.match(/HTTP (\d+)(?: with | \()text\/html, not JSON/i)
+    const displayReason = htmlResponse?.[1] === '200'
+      ? `Eclipse Bugzilla is temporarily unavailable: the workload endpoint returned HTML instead of the expected JSON (HTTP ${htmlResponse[1]}, text/html).`
+      : reason
+    return `${displayReason} Counts remain unavailable, not zero. Check Eclipse service availability and retry Refresh after the live REST API is restored.`
   }
   if (snapshot?.verification_status === 'partial') {
     return 'Some roster identities or assignments could not be verified; affected developers remain Unavailable.'

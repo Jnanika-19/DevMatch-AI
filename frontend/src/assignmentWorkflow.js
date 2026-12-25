@@ -16,8 +16,16 @@ export function assignmentPayload(bugId, recommendations, developerIds, approveM
   }
 }
 
+export function assignmentIsClosed({ status, assignee, assignedDeveloperIds = [], closed = false }) {
+  return Boolean(closed || assignee || ['CLOSED', 'RESOLVED', 'VERIFIED'].includes(String(status || '').toUpperCase()) || assignedDeveloperIds.length)
+}
+
 export function acceptButtonDisabled({ assigned, loading, hasRecommendationId, closed = false }) {
   return Boolean(assigned || loading || closed || !hasRecommendationId)
+}
+
+export function canAcceptRecommendation(currentUser, developerId) {
+  return Boolean(currentUser?.is_admin || (currentUser?.is_verified && currentUser?.developer_id && currentUser.developer_id === developerId))
 }
 
 export function createAssignmentLock() {

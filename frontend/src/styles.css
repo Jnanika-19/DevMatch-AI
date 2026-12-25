@@ -84,6 +84,9 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .breadcrumb { gap: 9px; color: var(--muted-light); font-size: 11px; }
 .breadcrumb b { overflow: hidden; color: var(--ink); font-size: 12px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; }
 .breadcrumb svg { color: #b2bac9; }
+.breadcrumb-link { border: 0; padding: 0; background: transparent; color: var(--muted-light); font: inherit; cursor: pointer; }
+.breadcrumb-link:hover, .breadcrumb-link:focus-visible { color: var(--ink); text-decoration: underline; }
+.breadcrumb b[aria-current="page"] { color: var(--ink); font-size: 12px; font-weight: 700; }
 .topbar-actions { gap: 17px; color: var(--muted); }
 .environment-chip { display: inline-flex; align-items: center; gap: 8px; border: 1px solid #e3e9f2; border-radius: 20px; padding: 7px 10px; background: #fbfcfe; color: #53617a; font-size: 10px; font-weight: 600; }
 .environment-chip .status-dot { width: 6px; height: 6px; flex-basis: 6px; box-shadow: none; }

@@ -116,6 +116,32 @@ def test_jdt_post_scores_full_roster_then_returns_top_k(tmp_path, monkeypatch):
     assert retrieved[0]["components"]["workload"] is None
 
 
+@pytest.mark.parametrize("top_k", [5, 10])
+def test_jdt_post_accepts_object_payload_and_returns_requested_shortlist(top_k, tmp_path, monkeypatch):
+    _prepare_isolated_jdt_api(tmp_path, monkeypatch)
+    with ASGITestClient(main.app) as client:
+        response = client.post(f"/api/jdt/bugs?top_k={top_k}", json=VALID_BUG)
+
+    assert response.status_code == 200, response.text
+    payload = response.json()
+    assert payload["bug"]["product"] == "JDT"
+    assert len(payload["recommendations"]) == top_k
+    assert [item["rank"] for item in payload["recommendations"]] == list(range(1, top_k + 1))
+
+
+def test_jdt_post_rejects_non_object_json_body_with_validation_error(tmp_path, monkeypatch):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jdt-non-object.db")
+    db.init_db()
+    with ASGITestClient(main.app) as client:
+        response = client.request(
+            "POST", "/api/jdt/bugs?top_k=5", b"null",
+            headers={"content-type": "application/json"},
+        )
+
+    assert response.status_code == 422
+    assert any(error["type"] == "model_attributes_type" for error in response.json()["detail"])
+
+
 @pytest.mark.parametrize(
     "field,value",
     [
@@ -183,6 +209,8 @@ def test_jdt_persistence_round_trip_and_legacy_roster_separation(tmp_path, monke
     assert recommendations_response.status_code == 200
     persisted = recommendations_response.json()["recommendations"]
     assert len(persisted) == 3
+    assert all(isinstance(item.get("rec_id"), int) and item["rec_id"] > 0 for item in persisted)
+    assert recommendations_response.json()["assignment_state"]["closed"] is False
     expected = real_final_rank_jdt(actual_result["recommendations"], top_k=3)
     assert bug_detail_response.status_code == 200
     assert len(bug_detail_response.json()["recommendations"]) == 3
@@ -227,6 +255,140 @@ def test_jdt_persistence_round_trip_and_legacy_roster_separation(tmp_path, monke
     assert recommendation_count == 3
     assert legacy_ids == {"legacy-developer-fixture"}
     assert jdt_ids.isdisjoint(legacy_ids)
+
+
+def test_saved_jdt_recommendation_can_be_accepted_by_its_persisted_id(tmp_path, monkeypatch):
+    database_path, actual_result = _prepare_isolated_jdt_api(tmp_path, monkeypatch)
+    developer_id = actual_result["recommendations"][0]["developer_id"]
+    with db.connect(database_path) as connection:
+        connection.execute(
+            "INSERT OR IGNORE INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)",
+            ("Isolated test admin", main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),
+             main._hash_password("TestOnly!Password42"), 1, 1, "2025-01-01T00:00:00Z"),
+        )
+
+    with ASGITestClient(main.app) as client:
+        submitted = client.post("/api/jdt/bugs?top_k=5", json=VALID_BUG)
+        assert submitted.status_code == 200, submitted.text
+        bug_id = submitted.json()["bug"]["bug_id"]
+        saved = client.get(f"/api/recommendations/{bug_id}")
+        assert saved.status_code == 200, saved.text
+        recommendation = next(
+            item for item in saved.json()["recommendations"]
+            if item["developer_id"] == developer_id
+        )
+
+        # The explicit fixture row models an admin-managed legacy directory
+        # entry required by the existing assignment foreign keys.
+        with db.connect(database_path) as connection:
+            connection.execute(
+                "INSERT INTO developers(developer_id,name) VALUES(?,?)",
+                (developer_id, "JDT test developer"),
+            )
+        accepted = client.post("/api/assignments/accept", json={
+            "bug_id": bug_id,
+            "developer_ids": [developer_id],
+            "recommendation_ids": [recommendation["rec_id"]],
+        })
+
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["assigned"] is True
+    assert accepted.json()["assignee"] == developer_id
+    assert accepted.json()["assignee_name"] == "JDT test developer"
+    with db.connect(database_path) as connection:
+        bug = connection.execute(
+            "SELECT status,assignee FROM bugs WHERE bug_id=?", (bug_id,)
+        ).fetchone()
+        task = connection.execute(
+            "SELECT developer_id,status FROM active_tasks WHERE bug_id=?", (bug_id,)
+        ).fetchone()
+        history = connection.execute(
+            "SELECT event,new_developer_id FROM assignment_history WHERE bug_id=?", (bug_id,)
+        ).fetchall()
+    assert bug["status"] == "CLOSED" and bug["assignee"] == developer_id
+    assert task["developer_id"] == developer_id and task["status"] == "assigned"
+    assert [(row["event"], row["new_developer_id"]) for row in history] == [("accepted", developer_id)]
+    with ASGITestClient(main.app) as client:
+        reloaded = client.get(f"/api/recommendations/{bug_id}")
+    assert reloaded.status_code == 200
+    assert reloaded.json()["bug"]["status"] == "CLOSED"
+    assert reloaded.json()["assignment_state"]["assignee_name"] == "JDT test developer"
+    assert reloaded.json()["assignment_state"]["assigned_developer_ids"] == [developer_id]
+
+
+def test_mapped_jdt_developers_can_accept_only_once_without_general_directory_rows(tmp_path, monkeypatch):
+    database_path, actual_result = _prepare_isolated_jdt_api(tmp_path, monkeypatch)
+    developer_a, developer_b = [item["developer_id"] for item in actual_result["recommendations"][:2]]
+    password = "TestOnly!Password42"
+    with db.connect(database_path) as connection:
+        connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,1,'test')",
+            ("Isolated admin", main.LOGIN_ACCOUNT_EMAIL.strip().casefold(), main._hash_password(password)),
+        )
+        admin_id = connection.execute(
+            "SELECT user_id FROM auth_users WHERE email=?", (main.LOGIN_ACCOUNT_EMAIL.strip().casefold(),)
+        ).fetchone()[0]
+        accounts = {}
+        for developer_id, name, email in (
+            (developer_a, "Mapped JDT One", "jdt-one@example.test"),
+            (developer_b, "Mapped JDT Two", "jdt-two@example.test"),
+        ):
+            cursor = connection.execute(
+                "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,0,'test')",
+                (name, email, main._hash_password(password)),
+            )
+            accounts[developer_id] = (int(cursor.lastrowid), name, email)
+
+    with ASGITestClient(main.app) as admin:
+        for developer_id, (user_id, _name, _email) in accounts.items():
+            mapped = admin.post(
+                "/api/admin/developer-mappings",
+                json={"user_id": user_id, "developer_id": developer_id},
+            )
+            assert mapped.status_code == 200, mapped.text
+        submitted = admin.post("/api/jdt/bugs?top_k=5", json=VALID_BUG)
+        assert submitted.status_code == 200, submitted.text
+        bug_id = submitted.json()["bug"]["bug_id"]
+        saved = admin.get(f"/api/recommendations/{bug_id}").json()
+        rec_by_developer = {item["developer_id"]: item["rec_id"] for item in saved["recommendations"]}
+
+    clients = {}
+    for developer_id, (_user_id, _name, email) in accounts.items():
+        client = ASGITestClient(main.app, authenticated=False)
+        login = client.post("/login", json={"email": email, "password": password})
+        assert login.status_code == 200, login.text
+        clients[developer_id] = client
+
+    accepted = clients[developer_a].post("/api/assignments/accept", json={
+        "bug_id": bug_id,
+        "developer_ids": [developer_a],
+        "recommendation_ids": [rec_by_developer[developer_a]],
+    })
+    retry = clients[developer_a].post("/api/assignments/accept", json={
+        "bug_id": bug_id,
+        "developer_ids": [developer_a],
+        "recommendation_ids": [rec_by_developer[developer_a]],
+    })
+    conflict = clients[developer_b].post("/api/assignments/accept", json={
+        "bug_id": bug_id,
+        "developer_ids": [developer_b],
+        "recommendation_ids": [rec_by_developer[developer_b]],
+    })
+    reloaded = clients[developer_b].get(f"/api/recommendations/{bug_id}")
+
+    assert accepted.status_code == 200, accepted.text
+    assert accepted.json()["assignee_name"] == accounts[developer_a][1]
+    assert retry.status_code == 200 and retry.json()["idempotent"] is True
+    assert conflict.status_code == 409
+    assert reloaded.status_code == 200
+    assert reloaded.json()["bug"]["status"] == "CLOSED"
+    assert reloaded.json()["assignment_state"]["assignee_name"] == accounts[developer_a][1]
+    assert reloaded.json()["assignment_state"]["assigned_developer_ids"] == [developer_a]
+    with db.connect(database_path) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM developers WHERE developer_id IN (?,?)", (developer_a, developer_b)).fetchone()[0] == 0
+        assert connection.execute("SELECT COUNT(*) FROM active_tasks WHERE bug_id=?", (bug_id,)).fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM bug_assignments WHERE bug_id=? AND state='assigned'", (bug_id,)).fetchone()[0] == 1
+        assert connection.execute("SELECT COUNT(*) FROM assignment_history WHERE bug_id=? AND event='accepted'", (bug_id,)).fetchone()[0] == 1
 
 
 def test_jdt_idempotency_key_prevents_retry_duplicate_and_rejects_mismatch(tmp_path, monkeypatch):

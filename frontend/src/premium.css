@@ -452,6 +452,8 @@ body {
   background: var(--surface);
   color: var(--ink);
 }
+.button-secondary:disabled { border-color: var(--line); background: var(--surface-raised, var(--surface)); color: var(--muted); opacity: .8; }
+:root[data-theme="dark"] .detail-feedback .button:disabled { background: #252a36; color: #c2c8d6; border-color: #454b59; opacity: 1; }
 .button-quiet { color: var(--indigo); }
 
 .field input,
@@ -1001,3 +1003,15 @@ body {
   .bug-document-upload-controls > * { width: 100%; }
   .bug-document-upload-controls input[type="file"] { width: 100%; }
 }
+.admin-mapping-card { display: grid; gap: 18px; }
+.admin-mapping-intro { display: grid; gap: 5px; color: var(--text-muted); }
+.admin-mapping-intro b { color: var(--text-primary); }
+.admin-mapping-list { display: grid; gap: 12px; }
+.admin-mapping-row { display: grid; grid-template-columns: minmax(160px, 1.1fr) minmax(180px, 1fr) minmax(220px, 1.3fr) auto; align-items: end; gap: 14px; padding: 16px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-2); }
+.admin-account-identity, .admin-current-mapping, .admin-developer-select { min-width: 0; display: grid; gap: 5px; }
+.admin-account-identity span, .admin-account-identity small, .admin-current-mapping span, .admin-current-mapping small, .admin-developer-select > span { color: var(--text-muted); font-size: .82rem; overflow-wrap: anywhere; }
+.admin-account-identity b, .admin-current-mapping b { overflow-wrap: anywhere; }
+.admin-grant-button { justify-self: start; margin-top: 5px; }
+.mapping-required-notice { margin: 10px 0 0; padding: 11px 13px; border: 1px solid var(--line); border-radius: 10px; color: var(--muted); background: var(--surface-2); }
+@media (max-width: 900px) { .admin-mapping-row { grid-template-columns: 1fr 1fr; } }
+@media (max-width: 600px) { .admin-mapping-row { grid-template-columns: 1fr; } }

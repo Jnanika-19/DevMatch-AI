@@ -39,6 +39,7 @@ test('recent activity remains unavailable unless a verified timestamp is returne
   })
   assert.notEqual(verified.value, 'Unavailable')
   assert.match(verified.note, /verified tracker/)
+  assert.match(verified.note, /not personal activity/)
 })
 
 test('workload notice surfaces the upstream response cause and safe retry action', () => {
@@ -47,8 +48,20 @@ test('workload notice surfaces the upstream response cause and safe retry action
     items: [{ explanation: 'Eclipse Bugzilla REST API returned HTTP 503 (text/html), not JSON.' }],
   })
   assert.match(notice, /HTTP 503 \(text\/html\), not JSON/)
+  assert.doesNotMatch(notice, /temporarily unavailable/)
   assert.match(notice, /retry Refresh after the live REST API is restored/)
   assert.match(notice, /unavailable, not zero/)
+})
+
+test('HTTP 200 HTML response is explained as a temporary Bugzilla outage, not a workload result', () => {
+  const notice = jdtWorkloadNotice({
+    verification_status: 'unverified',
+    items: [{ explanation: 'Eclipse Bugzilla REST API returned HTTP 200 with text/html, not JSON.' }],
+  })
+  assert.match(notice, /Eclipse Bugzilla is temporarily unavailable/)
+  assert.match(notice, /HTML instead of the expected JSON \(HTTP 200, text\/html\)/)
+  assert.match(notice, /Counts remain unavailable, not zero/)
+  assert.match(notice, /retry Refresh after the live REST API is restored/)
 })
 
 test('GitHub workload limitation keeps unmapped roster entries unavailable', () => {

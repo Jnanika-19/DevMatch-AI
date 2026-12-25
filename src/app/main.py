@@ -289,13 +289,7 @@ def _verify_google_id_token(
 
 def _create_or_get_google_user(email: str, name: str) -> int:
     _ensure_auth_schema()
-    configured_admin = email == LOGIN_ACCOUNT_EMAIL.strip().casefold()
-    configured_admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "")
-    password_hash = (
-        configured_admin_hash
-        if configured_admin and configured_admin_hash
-        else _hash_password(secrets.token_urlsafe(48))
-    )
+    password_hash = _hash_password(secrets.token_urlsafe(48))
     with db.connect() as connection:
         connection.execute("BEGIN IMMEDIATE")
         account = connection.execute(
@@ -311,7 +305,7 @@ def _create_or_get_google_user(email: str, name: str) -> int:
                     name[:120] or email,
                     email,
                     password_hash,
-                    int(configured_admin),
+                    0,
                     datetime.now(timezone.utc).isoformat(),
                 ),
             )
@@ -678,37 +672,7 @@ class RequestAwareSessionMiddleware:
 async def lifespan(_app):
     db.init_db()
     _AUTH_SCHEMA_PATHS.add(Path(db.DB_PATH).resolve())
-
-    admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "").strip()
-
-    if admin_hash:
-        admin_email = LOGIN_ACCOUNT_EMAIL.strip().casefold()
-
-        with db.connect() as connection:
-            connection.execute(
-                """
-                INSERT INTO auth_users
-                (name, email, password_hash, is_verified, is_admin, created_at)
-                VALUES (?, ?, ?, 1, 1, ?)
-                ON CONFLICT(email) DO UPDATE SET
-                    password_hash = excluded.password_hash,
-                    is_verified = 1,
-                    is_admin = 1
-                """,
-                (
-                    "Workspace administrator",
-                    admin_email,
-                    admin_hash,
-                    datetime.now(timezone.utc).isoformat(),
-                ),
-            )
-
-        logger.info("Configured workspace administrator synchronized.")
-    else:
-        logger.info(
-            "DEVMATCH_ADMIN_PASSWORD_HASH is not set; "
-            "bootstrap admin login is disabled while database user accounts remain active."
-        )
+    logger.info("Administrator privileges are managed from persisted account records.")
 
     if not _session_signing_is_configured():
         logger.error(
@@ -862,11 +826,10 @@ async def login(request: Request):
         authenticated_user_id = int(account["user_id"]) if password_matches else None
         authenticated_is_admin = bool(account["is_admin"]) if password_matches else False
     else:
-        admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "")
-        password_matches = bool(admin_hash) and _password_matches(password, admin_hash)
+        password_matches = False
         account_allowed = email_matches
         authenticated_user_id = None
-        authenticated_is_admin = bool(email_matches and password_matches)
+        authenticated_is_admin = False
     if not (account_allowed and password_matches):
         _prune_login_attempts(client_ip, now)
         failures = _FAILED_LOGIN_ATTEMPTS.setdefault(client_ip, [])
@@ -909,20 +872,30 @@ def authenticated_user(request: Request):
     if isinstance(session_user_id, int) and not isinstance(session_user_id, bool):
         with db.connect() as connection:
             account = connection.execute(
-                "SELECT name, email FROM auth_users WHERE user_id = ?",
+                "SELECT user_id, name, email, is_verified, is_admin FROM auth_users WHERE user_id = ?",
                 (session_user_id,),
             ).fetchone()
     if account is None and session_email:
         with db.connect() as connection:
             account = connection.execute(
-                "SELECT name, email FROM auth_users WHERE email = ?",
+                "SELECT user_id, name, email, is_verified, is_admin FROM auth_users WHERE email = ?",
                 (session_email,),
             ).fetchone()
 
     if account is not None:
         name = str(account["name"] or "").strip()
         if name:
-            return {"name": name, "email": str(account["email"])}
+            with db.connect() as connection:
+                mapping = connection.execute(
+                    "SELECT developer_id FROM account_developer_mappings WHERE user_id=?",
+                    (account["user_id"],),
+                ).fetchone()
+            return {
+                "user_id": account["user_id"], "name": name, "email": str(account["email"]),
+                "is_verified": bool(account["is_verified"]),
+                "is_admin": bool(account["is_admin"]),
+                "developer_id": mapping["developer_id"] if mapping else None,
+            }
         session_email = _normalize_email(account["email"]) or session_email
 
     # Older session cookies could contain only the authenticated flag. Do not
@@ -935,7 +908,7 @@ def authenticated_user(request: Request):
     fallback_name = " ".join(
         part for part in re.split(r"[._-]+", local_name) if part
     ).title() or fallback_name
-    return {"name": fallback_name, "email": session_email}
+    return {"name": fallback_name, "email": session_email, "is_verified": False, "is_admin": False, "developer_id": None}
 
 
 @app.get("/auth/google/login")
@@ -1072,12 +1045,16 @@ async def google_oauth_callback(request: Request):
             )
         return _google_login_redirect(origin if isinstance(origin, str) else "", "failed")
 
+    with db.connect() as connection:
+        account = connection.execute(
+            "SELECT is_admin FROM auth_users WHERE user_id=?", (user_id,)
+        ).fetchone()
     request.session.clear()
     request.session.update({
         "authenticated": True,
         "email": email,
         "user_id": user_id,
-        "is_admin": email == LOGIN_ACCOUNT_EMAIL.strip().casefold(),
+        "is_admin": bool(account["is_admin"]) if account else False,
     })
     destination = origin + next_path if origin else next_path
     return RedirectResponse(destination, status_code=303)
@@ -1234,22 +1211,6 @@ async def forgot_password(request: Request):
             "SELECT user_id, is_verified FROM auth_users WHERE email = ?",
             (email,),
         ).fetchone()
-        admin_hash = os.environ.get("DEVMATCH_ADMIN_PASSWORD_HASH", "")
-        if (
-            account is None
-            and email == LOGIN_ACCOUNT_EMAIL.strip().casefold()
-            and admin_hash
-        ):
-            connection.execute(
-                "INSERT INTO auth_users "
-                "(name, email, password_hash, is_verified, is_admin, created_at) "
-                "VALUES (?, ?, ?, 1, 1, ?)",
-                ("Workspace administrator", email, admin_hash, datetime.now(timezone.utc).isoformat()),
-            )
-            account = connection.execute(
-                "SELECT user_id, is_verified FROM auth_users WHERE email = ?",
-                (email,),
-            ).fetchone()
         eligible = account is not None
         if eligible:
             reset_user_id = int(account["user_id"])
@@ -1868,6 +1829,66 @@ def bug_history(limit: int = Query(100, ge=1, le=500), offset: int = Query(0, ge
     return {"total": total, "items": [dict(row) for row in rows]}
 
 
+def _assignment_state_payload(connection: sqlite3.Connection, bug: Mapping[str, Any]) -> dict[str, Any]:
+    """Return the persisted single-assignee view while retaining legacy rows."""
+    bug_data = dict(bug)
+    bug_id = int(bug_data["bug_id"])
+    rows = connection.execute(
+        "SELECT developer_id,state FROM bug_assignments WHERE bug_id=? ORDER BY created_at,developer_id",
+        (bug_id,),
+    ).fetchall()
+    task = connection.execute(
+        "SELECT developer_id,status,assigned_at,deadline_at FROM active_tasks WHERE bug_id=?",
+        (bug_id,),
+    ).fetchone()
+    permission = connection.execute(
+        "SELECT developer_ids_json,state FROM assignment_permissions WHERE bug_id=?",
+        (bug_id,),
+    ).fetchone()
+    legacy_ids = list(dict.fromkeys(row["developer_id"] for row in rows if row["state"] == "assigned"))
+
+    assignee_id = bug_data.get("assignee") or (task["developer_id"] if task else None)
+    if not assignee_id and len(legacy_ids) == 1:
+        assignee_id = legacy_ids[0]
+    acceptance_actor = connection.execute(
+        "SELECT actor_user_id,actor_is_admin FROM assignment_history "
+        "WHERE bug_id=? AND event='accepted' AND new_developer_id=? "
+        "ORDER BY occurred_at DESC,history_id DESC LIMIT 1",
+        (bug_id, assignee_id),
+    ).fetchone() if assignee_id else None
+    developer = connection.execute(
+        "SELECT name FROM developers WHERE developer_id=?", (assignee_id,)
+    ).fetchone() if assignee_id else None
+    mapped_account = connection.execute(
+        "SELECT u.name FROM account_developer_mappings m JOIN auth_users u USING(user_id) "
+        "WHERE m.developer_id=? ORDER BY m.created_at LIMIT 1", (assignee_id,)
+    ).fetchone() if assignee_id else None
+    assignee_name = (
+        developer["name"] if developer and developer["name"]
+        else mapped_account["name"] if mapped_account and mapped_account["name"]
+        else assignee_id
+    )
+    closed_status = str(bug_data.get("status") or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"}
+    has_assignment = bool(assignee_id or task or legacy_ids)
+    closed = closed_status or has_assignment
+    return {
+        "assigned_developer_ids": [assignee_id] if assignee_id else [],
+        "permission_state": permission["state"] if permission else ("single_assignment" if has_assignment else "not_requested"),
+        "pending_developer_ids": json.loads(permission["developer_ids_json"])
+        if permission and permission["state"] == "permission_pending" else [],
+        "bug_status": bug_data.get("status"),
+        "assignee": assignee_id,
+        "assignee_name": assignee_name,
+        "assigned_developer": {"developer_id": assignee_id, "name": assignee_name}
+        if assignee_id else None,
+        "active_task": dict(task) if task else None,
+        "accepted_by_user_id": acceptance_actor["actor_user_id"] if acceptance_actor else None,
+        "accepted_by_admin": bool(acceptance_actor["actor_is_admin"]) if acceptance_actor and acceptance_actor["actor_is_admin"] is not None else None,
+        "legacy_assignment_count": len(legacy_ids),
+        "closed": closed,
+    }
+
+
 @app.get("/api/bugs/{bug_id}")
 def bug_detail(bug_id: int):
     with db.connect() as connection:
@@ -1902,24 +1923,11 @@ def bug_detail(bug_id: int):
         item.update(explanation)
         recommendations.append(item)
     with db.connect() as connection:
-        assignments = connection.execute(
-            "SELECT developer_id, recommendation_id, state FROM bug_assignments WHERE bug_id=? ORDER BY created_at, developer_id",
-            (bug_id,),
-        ).fetchall()
-        permission = connection.execute(
-            "SELECT developer_ids_json, state FROM assignment_permissions WHERE bug_id=?", (bug_id,)
-        ).fetchone()
+        assignment_state = _assignment_state_payload(connection, payload)
     return {
         "bug": payload,
         "recommendations": recommendations,
-        "assignment_state": {
-            "assigned_developer_ids": [row["developer_id"] for row in assignments if row["state"] == "assigned"],
-            "permission_state": permission["state"] if permission else ("single_assignment" if assignments else "not_requested"),
-            "pending_developer_ids": json.loads(permission["developer_ids_json"]) if permission and permission["state"] == "permission_pending" else [],
-            "bug_status": payload.get("status"),
-            "assignee": payload.get("assignee"),
-            "closed": str(payload.get("status") or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"},
-        },
+        "assignment_state": assignment_state,
         "recommendation_source": _recommendation_source(recommendations),
         "similar_bugs": similar,
     }
@@ -2211,13 +2219,7 @@ def recommendation_results(bug_id: int):
             LEFT JOIN developers d ON d.developer_id = r.developer_id
             WHERE r.bug_id = ? AND (d.developer_id LIKE '%synthetic%' OR d.developer_id LIKE '%example%')""",
             (bug_id,)).fetchone()[0]
-        assignments = connection.execute(
-            "SELECT developer_id, recommendation_id, state FROM bug_assignments WHERE bug_id=? ORDER BY created_at, developer_id",
-            (bug_id,),
-        ).fetchall()
-        permission = connection.execute(
-            "SELECT developer_ids_json, state FROM assignment_permissions WHERE bug_id=?", (bug_id,)
-        ).fetchone()
+        assignment_state = _assignment_state_payload(connection, bug)
 
     payload = dict(bug)
     recommendations = []
@@ -2235,14 +2237,7 @@ def recommendation_results(bug_id: int):
     return {
         "bug": payload,
         "recommendations": recommendations,
-        "assignment_state": {
-            "assigned_developer_ids": [row["developer_id"] for row in assignments if row["state"] == "assigned"],
-            "permission_state": permission["state"] if permission else ("single_assignment" if assignments else "not_requested"),
-            "pending_developer_ids": json.loads(permission["developer_ids_json"]) if permission and permission["state"] == "permission_pending" else [],
-            "bug_status": payload.get("status"),
-            "assignee": payload.get("assignee"),
-            "closed": str(payload.get("status") or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"},
-        },
+        "assignment_state": assignment_state,
         "recommendation_source": _recommendation_source(recommendations),
         "similar_bugs": similar,
         "notice": "These are ML-generated developer recommendations ranked by the BugWise model. They are not confirmed assignments.",
@@ -2283,99 +2278,273 @@ def create_feedback(request: RecommendationFeedback):
     }
 
 
+def _require_admin_user_id(request: Request) -> int:
+    user_id = request.session.get("user_id")
+    if not isinstance(user_id, int) or isinstance(user_id, bool):
+        raise HTTPException(status_code=401, detail="An authenticated account is required.")
+    with db.connect() as connection:
+        row = connection.execute("SELECT is_admin FROM auth_users WHERE user_id=?", (user_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=401, detail="Authenticated account no longer exists.")
+    if not bool(row["is_admin"]):
+        raise HTTPException(
+            status_code=403,
+            detail="Administrator permission is required. Ask an existing administrator to grant access, or use the documented first-admin bootstrap if none exists.",
+        )
+    return user_id
+
+
+@app.get("/api/admin/developer-mappings")
+def list_developer_mappings(request: Request):
+    _require_admin_user_id(request)
+    with db.connect() as connection:
+        rows = connection.execute("SELECT m.user_id,u.email,m.developer_id,COALESCE(d.name,u.name,m.developer_id) AS name,m.created_at,m.updated_at FROM account_developer_mappings m JOIN auth_users u USING(user_id) LEFT JOIN developers d USING(developer_id) ORDER BY m.user_id").fetchall()
+        accounts = connection.execute(
+            "SELECT user_id,name,email,is_verified,is_admin FROM auth_users ORDER BY name,email"
+        ).fetchall()
+        developers = connection.execute(
+            "SELECT developer_id,name,'general' AS source FROM developers ORDER BY name,developer_id"
+        ).fetchall()
+    developer_items = [dict(row) for row in developers]
+    known_ids = {item["developer_id"] for item in developer_items}
+    try:
+        jdt_ids = load_default_jdt_registry().candidate_developer_ids
+    except (FileNotFoundError, JdtRegistryError):
+        jdt_ids = ()
+    developer_items.extend(
+        {"developer_id": developer_id, "name": None, "source": "verified_jdt"}
+        for developer_id in jdt_ids if developer_id not in known_ids
+    )
+    return {
+        "items": [dict(row) for row in rows],
+        "accounts": [dict(row) for row in accounts],
+        "developers": developer_items,
+    }
+
+
+@app.post("/api/admin/accounts/{user_id}/administrator")
+def grant_account_administrator(user_id: int, request: Request):
+    """Promote an existing verified account; only a persisted administrator may do so."""
+    actor_user_id = _require_admin_user_id(request)
+    with db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        account = connection.execute(
+            "SELECT user_id,is_verified,is_admin FROM auth_users WHERE user_id=?",
+            (user_id,),
+        ).fetchone()
+        if account is None:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        if not bool(account["is_verified"]):
+            raise HTTPException(status_code=409, detail="Only verified accounts can be administrators.")
+        already_admin = bool(account["is_admin"])
+        if not already_admin:
+            connection.execute("UPDATE auth_users SET is_admin=1 WHERE user_id=?", (user_id,))
+    logger.info("Administrator %s granted administrator access to account %s.", actor_user_id, user_id)
+    return {"user_id": user_id, "is_admin": True, "idempotent": already_admin}
+
+
+@app.post("/api/admin/developer-mappings")
+def set_developer_mapping(payload: DeveloperMappingRequest, request: Request):
+    actor = _require_admin_user_id(request)
+    now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+    with db.connect() as connection:
+        connection.execute("BEGIN IMMEDIATE")
+        if connection.execute("SELECT 1 FROM auth_users WHERE user_id=?", (payload.user_id,)).fetchone() is None:
+            raise HTTPException(status_code=404, detail="Account not found.")
+        developer_exists = connection.execute(
+            "SELECT 1 FROM developers WHERE developer_id=?", (payload.developer_id,)
+        ).fetchone() is not None
+        if not developer_exists:
+            try:
+                developer_exists = payload.developer_id in load_default_jdt_registry().candidate_developer_ids
+            except (FileNotFoundError, JdtRegistryError):
+                developer_exists = False
+        if not developer_exists:
+            raise HTTPException(status_code=404, detail="Developer not found in a verified directory.")
+        current = connection.execute("SELECT developer_id FROM account_developer_mappings WHERE user_id=?", (payload.user_id,)).fetchone()
+        if current and current["developer_id"] != payload.developer_id:
+            active = connection.execute("SELECT 1 FROM active_tasks WHERE developer_id=? AND status IN ('assigned','in_progress','reopened') LIMIT 1", (current["developer_id"],)).fetchone()
+            if active:
+                raise HTTPException(status_code=409, detail="Mapping cannot change while the account's developer has active tasks.")
+        try:
+            connection.execute("INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?) ON CONFLICT(user_id) DO UPDATE SET developer_id=excluded.developer_id,updated_at=excluded.updated_at", (payload.user_id,payload.developer_id,now,now))
+        except sqlite3.IntegrityError as error:
+            raise HTTPException(status_code=409, detail="Developer is already mapped to another account.") from error
+    return {"user_id": payload.user_id, "developer_id": payload.developer_id, "updated_at": now, "updated_by": actor}
+
+
 @app.post("/api/assignments/accept")
 def accept_recommendation_assignment(payload: RecommendationAssignment, http_request: Request):
-    """Assign one recommended developer; require explicit approval for multiple developers."""
-    if len(payload.developer_ids) != len(payload.recommendation_ids) or len(set(payload.developer_ids)) != len(payload.developer_ids):
-        raise HTTPException(status_code=422, detail="Provide one unique developer for each recommendation.")
-    if len(payload.developer_ids) == 1 and payload.approve_multiple:
-        raise HTTPException(status_code=422, detail="Multiple-assignment approval is only valid for multiple developers.")
-    actor = str(http_request.session.get("user_id") or http_request.session.get("email") or "").strip()
-    if not actor:
+    """Atomically assign one authorized developer and close the bug globally."""
+    if len(payload.developer_ids) != 1 or len(payload.recommendation_ids) != 1:
+        raise HTTPException(status_code=422, detail="A bug can be assigned to exactly one developer.")
+    if len(set(payload.developer_ids)) != 1:
+        raise HTTPException(status_code=422, detail="Provide one unique developer for the assignment.")
+    if payload.approve_multiple:
+        raise HTTPException(status_code=422, detail="Multiple-developer assignment is not supported.")
+    session_user_id = http_request.session.get("user_id")
+    if not isinstance(session_user_id, int) or isinstance(session_user_id, bool):
         raise HTTPException(status_code=401, detail="An authenticated user session is required.")
+    requested_developer_id = payload.developer_ids[0]
+    recommendation_id = payload.recommendation_ids[0]
     now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    requested_developers_json = json.dumps(payload.developer_ids, separators=(",", ":"))
     try:
         with db.connect() as connection:
-            # Serialize duplicate Accept clicks and approval transitions.
+            # BEGIN IMMEDIATE serializes competing Accept requests across sessions.
             connection.execute("BEGIN IMMEDIATE")
-            bug = connection.execute("SELECT bug_id,status,assignee FROM bugs WHERE bug_id=?", (payload.bug_id,)).fetchone()
+            account = connection.execute("SELECT is_admin,is_verified FROM auth_users WHERE user_id=?", (session_user_id,)).fetchone()
+            mapping = connection.execute("SELECT developer_id FROM account_developer_mappings WHERE user_id=?", (session_user_id,)).fetchone()
+            if account is None:
+                raise HTTPException(status_code=401, detail="Authenticated account no longer exists.")
+            is_admin_actor = bool(account["is_admin"])
+            if not is_admin_actor and not bool(account["is_verified"]):
+                raise HTTPException(status_code=403, detail="Your account must be verified before accepting assignments.")
+            if not is_admin_actor and mapping is None:
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your account is not mapped to a developer. Ask an administrator to map your account before accepting assignments.",
+                )
+            if not is_admin_actor and requested_developer_id != mapping["developer_id"]:
+                raise HTTPException(
+                    status_code=403,
+                    detail="You may only accept assignments for your mapped developer identity. Ask an administrator to correct the mapping if it is wrong.",
+                )
+            bug = connection.execute("SELECT bug_id,product,status,assignee FROM bugs WHERE bug_id=?", (payload.bug_id,)).fetchone()
             if bug is None:
                 raise HTTPException(status_code=404, detail="Bug not found.")
-            assigned_rows = connection.execute(
+            recommendation = connection.execute(
+                "SELECT r.rec_id,r.product,r.explanation_json,d.name FROM recommendations r "
+                "LEFT JOIN developers d ON d.developer_id=r.developer_id "
+                "WHERE r.rec_id=? AND r.bug_id=? AND r.developer_id=?",
+                (recommendation_id, payload.bug_id, requested_developer_id),
+            ).fetchone()
+            if recommendation is None:
+                raise HTTPException(status_code=404, detail="Recommendation not found for this bug and developer.")
+            task = connection.execute(
+                "SELECT developer_id FROM active_tasks WHERE bug_id=?", (payload.bug_id,)
+            ).fetchone()
+            legacy_rows = connection.execute(
                 "SELECT developer_id FROM bug_assignments WHERE bug_id=? AND state='assigned' ORDER BY created_at,developer_id",
                 (payload.bug_id,),
             ).fetchall()
-            assigned_ids = [row["developer_id"] for row in assigned_rows]
-            for developer_id, recommendation_id in zip(payload.developer_ids, payload.recommendation_ids):
-                recommendation = connection.execute(
-                    "SELECT rec_id FROM recommendations WHERE rec_id=? AND bug_id=? AND developer_id=?",
-                    (recommendation_id, payload.bug_id, developer_id),
-                ).fetchone()
-                if recommendation is None:
-                    raise HTTPException(status_code=404, detail="Recommendation not found for this bug and developer.")
+            legacy_ids = list(dict.fromkeys(row["developer_id"] for row in legacy_rows))
+            current_owner = bug["assignee"] or (task["developer_id"] if task else None)
+            if not current_owner and len(legacy_ids) == 1:
+                current_owner = legacy_ids[0]
             already_closed = str(bug["status"] or "").upper() in {"CLOSED", "RESOLVED", "VERIFIED"}
-            if already_closed or assigned_ids or bug["assignee"]:
-                # Retries by the same developer are idempotent. A different developer
-                # must never turn an existing single assignment into a second one.
-                effective_assignee = bug["assignee"] or (assigned_ids[0] if assigned_ids else "")
-                if (len(payload.developer_ids) == 1 and payload.developer_ids[0] == effective_assignee
-                        and (not assigned_ids or payload.developer_ids[0] in assigned_ids)):
-                    connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (effective_assignee, payload.bug_id))
-                    return {"assigned": True, "permission_required": False, "permission_state": "single_assignment",
-                            "developer_ids": [effective_assignee], "bug_status": "CLOSED", "assignee": effective_assignee}
-                raise HTTPException(status_code=409, detail=f"This bug report is already closed and assigned to {bug['assignee'] or (assigned_ids[0] if assigned_ids else 'another developer')}.")
-            if len(payload.developer_ids) > 1 and not payload.approve_multiple:
-                connection.execute(
-                    "INSERT INTO assignment_permissions (bug_id,developer_ids_json,state,requested_by,updated_at) VALUES (?,?,?,?,?) "
-                    "ON CONFLICT(bug_id) DO UPDATE SET developer_ids_json=excluded.developer_ids_json,state=excluded.state,requested_by=excluded.requested_by,updated_at=excluded.updated_at",
-                    (payload.bug_id, requested_developers_json, "permission_pending", actor, now),
-                )
-                return {"assigned": False, "permission_required": True, "permission_state": "permission_pending",
-                        "developer_ids": payload.developer_ids, "message": "Approval is required before assigning multiple developers."}
-            if len(payload.developer_ids) > 1:
-                pending = connection.execute(
-                    "SELECT developer_ids_json,requested_by,state FROM assignment_permissions WHERE bug_id=?",
-                    (payload.bug_id,),
-                ).fetchone()
-                if (pending is None or pending["state"] not in {"permission_pending", "approved"}
-                        or pending["requested_by"] != actor
-                        or pending["developer_ids_json"] != requested_developers_json):
-                    raise HTTPException(
-                        status_code=403,
-                        detail="A matching multi-developer request from this authenticated session must be pending before approval.",
-                    )
-                if pending["state"] == "permission_pending":
+            already_assigned = bool(current_owner or task or legacy_ids)
+            if already_closed or already_assigned:
+                owner_conflict = bool(bug["assignee"] and task and bug["assignee"] != task["developer_id"])
+                if current_owner == requested_developer_id and not owner_conflict:
+                    owner_row = connection.execute(
+                        "SELECT name FROM developers WHERE developer_id=?", (current_owner,)
+                    ).fetchone()
+                    owner_name = owner_row["name"] if owner_row and owner_row["name"] else current_owner
                     connection.execute(
-                        "UPDATE assignment_permissions SET state='approved',updated_at=? WHERE bug_id=?",
-                        (now, payload.bug_id),
+                        "UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?",
+                        (current_owner, payload.bug_id),
                     )
-            for developer_id, recommendation_id in zip(payload.developer_ids, payload.recommendation_ids):
-                already_assigned = connection.execute(
-                    "SELECT 1 FROM bug_assignments WHERE bug_id=? AND developer_id=? AND state='assigned'",
-                    (payload.bug_id, developer_id),
-                ).fetchone()
+                    acceptance_actor = connection.execute(
+                        "SELECT actor_user_id,actor_is_admin FROM assignment_history "
+                        "WHERE bug_id=? AND event='accepted' AND new_developer_id=? "
+                        "ORDER BY occurred_at DESC,history_id DESC LIMIT 1",
+                        (payload.bug_id, current_owner),
+                    ).fetchone()
+                    return {
+                        "assigned": True, "permission_required": False,
+                        "permission_state": "single_assignment", "developer_ids": [current_owner],
+                        "bug_status": "CLOSED", "closed": True, "assignee": current_owner,
+                        "assignee_name": owner_name, "idempotent": True,
+                        "accepted_by_user_id": acceptance_actor["actor_user_id"] if acceptance_actor else None,
+                        "accepted_by_admin": bool(acceptance_actor["actor_is_admin"]) if acceptance_actor and acceptance_actor["actor_is_admin"] is not None else None,
+                    }
+                if current_owner:
+                    owner_row = connection.execute(
+                        "SELECT name FROM developers WHERE developer_id=?", (current_owner,)
+                    ).fetchone()
+                    owner_name = owner_row["name"] if owner_row and owner_row["name"] else current_owner
+                    detail = f"This bug report is already closed and assigned to {owner_name} ({current_owner})."
+                else:
+                    detail = "This bug report is already closed or has conflicting legacy assignments and cannot be accepted again."
+                raise HTTPException(status_code=409, detail=detail)
+
+            developer = connection.execute(
+                "SELECT name FROM developers WHERE developer_id=?", (requested_developer_id,)
+            ).fetchone()
+            recommendation_evidence = json.loads(recommendation["explanation_json"] or "{}")
+            is_verified_jdt_candidate = (
+                str(bug["product"] or "").casefold() == "jdt"
+                and recommendation_evidence.get("recommendation_source") == JDT_RECOMMENDATION_SOURCE
+            )
+            if developer is None and is_verified_jdt_candidate:
+                try:
+                    is_verified_jdt_candidate = requested_developer_id in load_default_jdt_registry().candidate_developer_ids
+                except (FileNotFoundError, JdtRegistryError):
+                    is_verified_jdt_candidate = False
+            if developer is None and not is_verified_jdt_candidate:
+                raise HTTPException(status_code=404, detail="Developer record not found in a verified directory.")
+            mapped_name = connection.execute(
+                "SELECT u.name FROM account_developer_mappings m JOIN auth_users u USING(user_id) "
+                "WHERE m.developer_id=? ORDER BY m.created_at LIMIT 1", (requested_developer_id,)
+            ).fetchone()
+            developer_name = (
+                developer["name"] if developer and developer["name"]
+                else mapped_name["name"] if mapped_name and mapped_name["name"]
+                else requested_developer_id
+            )
+
+            # The task table's bug_id primary key is the persistent uniqueness
+            # constraint. The immediate transaction protects all related writes.
+            deadline_days_row = connection.execute(
+                "SELECT setting_value FROM workflow_settings WHERE setting_key='default_deadline_days'"
+            ).fetchone()
+            deadline_days = max(1, min(365, int(deadline_days_row[0]))) if deadline_days_row else 7
+            deadline_at = (datetime.now(timezone.utc) + __import__('datetime').timedelta(days=deadline_days)).isoformat().replace('+00:00', 'Z')
+            connection.execute(
+                "INSERT INTO active_tasks(bug_id,developer_id,assigned_at,deadline_at,status,updated_at) VALUES(?,?,?,?,?,?)",
+                (payload.bug_id, requested_developer_id, now, deadline_at, 'assigned', now),
+            )
+            connection.execute(
+                "INSERT INTO bug_assignments (bug_id,developer_id,recommendation_id,state,created_at) VALUES (?,?,?,?,?) "
+                "ON CONFLICT(bug_id,developer_id) DO UPDATE SET recommendation_id=excluded.recommendation_id,state='assigned',created_at=excluded.created_at",
+                (payload.bug_id, requested_developer_id, recommendation_id, "assigned", now),
+            )
+            accepted_feedback = connection.execute(
+                "SELECT 1 FROM feedback WHERE recommendation_id=? AND developer_id=? AND action='accepted' LIMIT 1",
+                (recommendation_id, requested_developer_id),
+            ).fetchone()
+            if accepted_feedback is None:
                 connection.execute(
-                    "INSERT INTO bug_assignments (bug_id,developer_id,recommendation_id,state,created_at) VALUES (?,?,?,?,?) "
-                    "ON CONFLICT(bug_id,developer_id) DO UPDATE SET recommendation_id=excluded.recommendation_id,state='assigned',created_at=excluded.created_at",
-                    (payload.bug_id, developer_id, recommendation_id, "assigned", now),
+                    "INSERT INTO feedback (recommendation_id,developer_id,action,created_at) VALUES (?,?,?,?)",
+                    (recommendation_id, requested_developer_id, "accepted", now),
                 )
-                if not already_assigned:
-                    connection.execute(
-                        "INSERT INTO feedback (recommendation_id,developer_id,action,created_at) VALUES (?,?,?,?)",
-                        (recommendation_id, developer_id, "accepted", now),
-                    )
-            if len(payload.developer_ids) == 1:
-                connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (payload.developer_ids[0], payload.bug_id))
-            else:
-                # Keep the legacy single-assignee field as the primary while storing
-                # the explicitly approved multi-assignment in bug_assignments.
-                connection.execute("UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?", (payload.developer_ids[0], payload.bug_id))
+            connection.execute(
+                "INSERT INTO assignment_history(bug_id,event,actor_user_id,previous_developer_id,new_developer_id,occurred_at,reason,actor_is_admin) VALUES(?,?,?,?,?,?,?,?)",
+                (payload.bug_id, 'accepted', session_user_id, None, requested_developer_id, now,
+                 'accepted_by_administrator' if is_admin_actor else '', int(is_admin_actor)),
+            )
+            recipient = connection.execute(
+                "SELECT user_id FROM account_developer_mappings WHERE developer_id=?",
+                (requested_developer_id,),
+            ).fetchone()
+            if recipient:
+                connection.execute(
+                    "INSERT OR IGNORE INTO task_notifications(user_id,bug_id,event_key,event,message,created_at) VALUES(?,?,?,?,?,?)",
+                    (recipient['user_id'], payload.bug_id, f"assigned:{payload.bug_id}:{now}", 'assigned', 'A bug was assigned to you.', now),
+                )
+            connection.execute(
+                "UPDATE bugs SET assignee=?,status='CLOSED' WHERE bug_id=?",
+                (requested_developer_id, payload.bug_id),
+            )
     except sqlite3.Error as error:
         raise HTTPException(status_code=503, detail="Assignment could not be persisted.") from error
-    return {"assigned": True, "permission_required": False,
-            "permission_state": "approved" if len(payload.developer_ids) > 1 else "single_assignment",
-            "developer_ids": payload.developer_ids, "bug_status": "CLOSED", "assignee": payload.developer_ids[0], "created_at": now}
+    return {
+        "assigned": True, "permission_required": False,
+        "permission_state": "single_assignment", "developer_ids": [requested_developer_id],
+        "bug_status": "CLOSED", "closed": True, "assignee": requested_developer_id,
+        "assignee_name": developer_name, "idempotent": False, "created_at": now,
+        "accepted_by_user_id": session_user_id, "accepted_by_admin": is_admin_actor,
+    }
 
 
 @app.get("/api/explainability/{bug_id}")
