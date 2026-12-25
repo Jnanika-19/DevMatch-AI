@@ -298,17 +298,17 @@ flowchart TD
 - **Recency-Weighted Expertise:** Developers with recent fixes in the target component receive significantly higher temporal expertise scores than developers whose contributions occurred years ago.
 - **Updated Developer Expertise Score:** Evaluated via `temporal_component_resolved_count` and integrated into the final expertise score:
 
-$$
+```math
 \text{Expertise} = 0.65 \times \text{ML\_Relevance} + 0.35 \times \min(1.0, \frac{\text{Temporal\_Component\_Count}}{5.0})
-$$
+```
 
 ### Gap 2: Recent Activity and Workload Awareness
 - **Active Workload Tracking:** Estimates current workload from open issues (`status not in ('RESOLVED', 'VERIFIED', 'CLOSED')`).
 - **Capacity Penalty Decay:** Applies a reciprocal capacity decay:
 
-$$
+```math
 \text{Workload\_Factor} = \frac{1}{1 + \frac{\text{open\_bug\_count}}{\text{capacity}}}, \quad \text{capacity} = 10
-$$
+```
   Developers with excessive workloads (>10 open bugs) are heavily penalized, while manageable workloads receive favorable factors.
 - **Unknown Workload Handling:** When workload tracking is unavailable (e.g. external contributors), it is assigned a documented neutral factor of $0.80$ (`status = "unknown"`) rather than fabricating data or assuming zero load.
 - **Inactivity Categorization:** Developers are categorized by recency tier (`very_recent` $\le 30$d, `recent` $\le 90$d, `moderate` $\le 180$d, `low` $\le 365$d, `inactive_outdated` $> 365$d).
