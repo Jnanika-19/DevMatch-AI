@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { acceptButtonDisabled, assignmentPayload, createAssignmentLock } from './assignmentWorkflow.js'
+import { acceptButtonDisabled, assignmentIsClosed, assignmentPayload, canAcceptRecommendation, createAssignmentLock } from './assignmentWorkflow.js'
 
 const candidates = [
   { developer_id: 'dev-a', rec_id: 41 },
@@ -35,6 +35,21 @@ test('Accept disables while an assignment is running, after assignment, or witho
 test('Accept is disabled for every candidate after the bug is closed', () => {
   assert.equal(acceptButtonDisabled({ assigned: false, loading: false, hasRecommendationId: true, closed: true }), true)
   assert.equal(acceptButtonDisabled({ assigned: true, loading: false, hasRecommendationId: true, closed: true }), true)
+})
+
+test('only an administrator or the explicitly mapped candidate can accept', () => {
+  assert.equal(canAcceptRecommendation({ user_id: 1, is_verified: true, is_admin: false, developer_id: 'dev-a' }, 'dev-a'), true)
+  assert.equal(canAcceptRecommendation({ user_id: 1, is_verified: true, is_admin: false, developer_id: 'dev-a' }, 'dev-b'), false)
+  assert.equal(canAcceptRecommendation({ user_id: 1, is_verified: false, is_admin: false, developer_id: 'dev-a' }, 'dev-a'), false)
+  assert.equal(canAcceptRecommendation({ user_id: 2, is_admin: false, developer_id: null }, 'dev-a'), false)
+  assert.equal(canAcceptRecommendation({ user_id: 3, is_admin: true, developer_id: null }, 'dev-b'), true)
+})
+
+test('persisted status, assignee, or assigned developer IDs lock the bug after refresh', () => {
+  assert.equal(assignmentIsClosed({ status: 'CLOSED' }), true)
+  assert.equal(assignmentIsClosed({ assignee: 'dev-a' }), true)
+  assert.equal(assignmentIsClosed({ assignedDeveloperIds: ['dev-a'] }), true)
+  assert.equal(assignmentIsClosed({ status: 'NEW' }), false)
 })
 
 test('Accept rejects a missing recommendation ID instead of sending an invalid request', () => {

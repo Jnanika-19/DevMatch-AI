@@ -3,7 +3,7 @@ from types import SimpleNamespace
 import pytest
 import requests
 
-from src.app import jdt_workload, main
+from src.app import db, jdt_workload, main
 from tests.app.test_api import ASGITestClient
 
 
@@ -49,8 +49,9 @@ def _bug(
     resolution="",
     is_open=True,
     real_name="Unrelated Display Name",
+    last_change_time=None,
 ):
-    return {
+    bug = {
         "id": bug_id,
         "product": "JDT",
         "assigned_to": email,
@@ -59,6 +60,9 @@ def _bug(
         "resolution": resolution,
         "is_open": is_open,
     }
+    if last_change_time is not None:
+        bug["last_change_time"] = last_change_time
+    return bug
 
 
 def _bugzilla_response(url, params, *, bugs=None, users=None, product=True):
@@ -133,6 +137,58 @@ def test_counts_only_open_jdt_bugs_and_matches_by_email(
     assert all(item["recent_activity_status"] == "unavailable" for item in result["items"])
 
 
+def test_latest_assigned_bug_update_uses_latest_timestamp_for_exact_verified_roster_email(
+    isolated_workload_cache,
+    monkeypatch,
+):
+    bugs = [
+        _bug(11, "alice@example.test", last_change_time="2025-03-01T08:00:00-05:00"),
+        _bug(12, "alice@example.test", last_change_time="2025-03-03T12:30:00Z"),
+        _bug(13, "bob@example.test", last_change_time="2025-02-28T10:00:00Z"),
+    ]
+    monkeypatch.setattr(
+        jdt_workload.requests,
+        "get",
+        lambda url, params, **kwargs: _bugzilla_response(
+            url, params, bugs=bugs, users=_valid_users(),
+        ),
+    )
+
+    result = jdt_workload.get_jdt_workload()
+    items = {item["developer_id"]: item for item in result["items"]}
+
+    assert items["alice@example.test"]["last_verified_activity_at"] == "2025-03-03T12:30:00Z"
+    assert items["alice@example.test"]["recent_activity_status"] == "verified"
+    assert items["alice@example.test"]["activity_source"] == "Eclipse Bugzilla last_change_time"
+    assert "not personal activity" in items["alice@example.test"]["recent_activity_explanation"]
+    assert items["bob@example.test"]["last_verified_activity_at"] == "2025-02-28T10:00:00Z"
+
+
+def test_missing_or_invalid_bug_update_timestamp_remains_unavailable(
+    isolated_workload_cache,
+    monkeypatch,
+):
+    bugs = [
+        _bug(21, "alice@example.test"),
+        _bug(22, "bob@example.test", last_change_time="not-a-timestamp"),
+    ]
+    monkeypatch.setattr(
+        jdt_workload.requests,
+        "get",
+        lambda url, params, **kwargs: _bugzilla_response(
+            url, params, bugs=bugs, users=_valid_users(),
+        ),
+    )
+
+    result = jdt_workload.get_jdt_workload()
+
+    assert all(item["status"] == "Low" for item in result["items"])
+    assert all(item["open_bug_count"] == 1 for item in result["items"])
+    assert all(item["last_verified_activity_at"] is None for item in result["items"])
+    assert all(item["recent_activity_status"] == "unavailable" for item in result["items"])
+    assert all("last_change_time" in item["recent_activity_explanation"] for item in result["items"])
+
+
 def test_workload_status_thresholds_are_explicit():
     assert jdt_workload._workload_status(0) == "Low"
     assert jdt_workload._workload_status(4) == "Low"
@@ -198,6 +254,7 @@ def test_api_failure_returns_unavailable_without_zero_counts(
     assert all(item["status"] == "Unavailable" for item in result["items"])
     assert all(item["open_bug_count"] is None for item in result["items"])
     assert all(item["last_verified_activity_at"] is None for item in result["items"])
+    assert all(item["recent_activity_status"] == "unavailable" for item in result["items"])
     assert expected_text in result["items"][0]["explanation"]
 
 
@@ -215,6 +272,8 @@ def test_network_error_returns_unavailable_without_zero_counts(
     assert result["verification_status"] == "unverified"
     assert all(item["status"] == "Unavailable" for item in result["items"])
     assert all(item["open_bug_count"] is None for item in result["items"])
+    assert all(item["last_verified_activity_at"] is None for item in result["items"])
+    assert all(item["recent_activity_status"] == "unavailable" for item in result["items"])
     assert "Could not connect to the live Eclipse Bugzilla REST API" in result["items"][0]["explanation"]
     assert "retry Refresh" in result["items"][0]["explanation"]
 
@@ -305,6 +364,10 @@ def test_pagination_continues_until_empty_and_uses_documented_search_fields(
         name == "include_fields" and "is_open" in str(value)
         for name, value in params
     )
+    assert any(
+        name == "include_fields" and "last_change_time" in str(value)
+        for name, value in params
+    )
 
 
 def test_bug_search_404_returns_unavailable_without_zero_counts(
@@ -383,7 +446,14 @@ def test_unmatched_developer_is_unavailable_not_zero(
     assert "could not be matched" in by_email["bob@example.test"]["explanation"]
 
 
-def test_workload_api_exposes_snapshot_and_refresh(monkeypatch):
+def test_workload_api_exposes_snapshot_and_refresh(monkeypatch, tmp_path):
+    monkeypatch.setattr(db, "DB_PATH", tmp_path / "jdt-workload-api.sqlite")
+    db.init_db()
+    with db.connect() as connection:
+        connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,?,?,?)",
+            ("Test Admin", main.LOGIN_ACCOUNT_EMAIL.strip().casefold(), main._hash_password("TestOnly!Password42"), 1, 1, "test"),
+        )
     calls = []
     snapshot = {
         "verification_status": "unverified",

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import {
   componentRecencyPresentation,
   githubWorkloadLimitation,
@@ -10,9 +10,11 @@ import {
 import { generalRecencyUnavailableReason } from './generalEvidence.js'
 import { recommendationRenderer } from './recommendationWorkflow.js'
 import { accountDisplayName, accountInitials } from './accountDisplay.js'
+import { breadcrumbItems } from './breadcrumbs.js'
 import { visibleShortlist } from './developerSelection.js'
-import { acceptButtonDisabled, assignmentPayload, createAssignmentLock } from './assignmentWorkflow.js'
-import { bugWorkflowForProduct, documentContentType, generalDocumentReviewReady, jdtComponentCanSubmit } from './documentUpload.js'
+import { apiFetchOptions } from './apiRequest.js'
+import { acceptButtonDisabled, assignmentIsClosed, assignmentPayload, canAcceptRecommendation, createAssignmentLock } from './assignmentWorkflow.js'
+import { bugWorkflowForProduct, documentContentType, generalDocumentReviewReady, jdtComponentCanSubmit, jdtRecommendationRequest } from './documentUpload.js'
 import {
   Activity, AlertCircle, ArrowDown, ArrowUp, ArrowUpRight, BarChart3,
   Bug, Check, ChevronDown, ChevronLeft, ChevronRight, FileText, FileUp,
@@ -23,11 +25,7 @@ import {
 
 const api = async (path, options = {}) => {
   const requestPath = path === '/feedback' ? path : `/api${path}`
-  const response = await fetch(requestPath, {
-    credentials: 'same-origin',
-    headers: { 'Content-Type': 'application/json' },
-    ...options,
-  })
+  const response = await fetch(requestPath, apiFetchOptions(options))
   let body = {}
   try { body = await response.json() } catch {
     if (!response.ok) body = { detail: `Request failed (${response.status})` }
@@ -36,7 +34,8 @@ const api = async (path, options = {}) => {
     const detail = Array.isArray(body.detail)
       ? body.detail.map(item => item.msg || 'Invalid request').join(' ')
       : body.detail
-    const error = new Error(detail || `Request failed (${response.status})`)
+    const method = options.method || 'GET'
+    const error = new Error(`${method} ${requestPath} failed (${response.status}): ${detail || 'Request failed'}`)
     error.status = response.status
     throw error
   }
@@ -85,6 +84,7 @@ function routeFromPath(pathname) {
   if (bugMatch) return { page: 'bug-detail', id: Number(bugMatch[1]) }
   if (pathname === '/evaluation' || pathname === '/evaluation/') return { page: 'evaluation', id: null }
   if (pathname === '/settings/scoring' || pathname === '/settings/scoring/') return { page: 'scoring-settings', id: null }
+  if (pathname === '/admin/developer-mappings' || pathname === '/admin/developer-mappings/') return { page: 'developer-mappings', id: null }
   if (pathname === '/login' || pathname === '/login/') return { page: 'login', id: null }
   return { page: 'dashboard', id: null }
 }
@@ -112,6 +112,8 @@ function App() {
   const [jdtLoading, setJdtLoading] = useState(false)
   const [jdtError, setJdtError] = useState('')
   const [jdtDraft, setJdtDraft] = useState(null)
+  const jdtRequestLock = useRef(false)
+  const jdtSubmissionKey = useRef(null)
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [mobileNavOpen, setMobileNavOpen] = useState(false)
   const [apiStatus, setApiStatus] = useState('checking')
@@ -248,6 +250,10 @@ function App() {
         setData(await api('/config/scoring'))
         return
       }
+      if (nextPage === 'developer-mappings') {
+        setData(await api('/admin/developer-mappings'))
+        return
+      }
       const path = nextPage === 'bug-detail' ? `/recommendations/${id}`
         : nextPage === 'developer-detail' ? `/developers/${encodeURIComponent(id)}` : null
       if (path) setData(await api(path))
@@ -321,6 +327,8 @@ function App() {
       window.history.pushState({ page: next, id: null }, '', '/evaluation')
     } else if (next === 'scoring-settings') {
       window.history.pushState({ page: next, id: null }, '', '/settings/scoring')
+    } else if (next === 'developer-mappings') {
+      window.history.pushState({ page: next, id: null }, '', '/admin/developer-mappings')
     } else if (window.location.pathname.match(/^\/bugs\/\d+\/?$/)) {
       window.history.pushState({}, '', '/')
     }
@@ -331,6 +339,16 @@ function App() {
     setMobileNavOpen(false)
     if (next !== 'jdt-developer-detail') setJdtLoading(false)
     if (next.startsWith('jdt-')) setJdtError('')
+  }
+
+  const saveDeveloperMapping = async mapping => {
+    await api('/admin/developer-mappings', { method: 'POST', body: JSON.stringify(mapping) })
+    setData(await api('/admin/developer-mappings'))
+  }
+
+  const grantAccountAdministrator = async userId => {
+    await api(`/admin/accounts/${encodeURIComponent(userId)}/administrator`, { method: 'POST' })
+    setData(await api('/admin/developer-mappings'))
   }
 
   const submit = async event => {
@@ -361,27 +379,34 @@ function App() {
     }
   }
 
-  const submitJdt = async event => {
-    event.preventDefault()
+  const recommendJdt = async (bug, topK = 5) => {
+    if (jdtRequestLock.current) return
+    jdtRequestLock.current = true
     setJdtLoading(true)
     setJdtError('')
-    const form = new FormData(event.currentTarget)
-    const bug = {
-      product: 'JDT',
-      component: String(form.get('component') || ''),
-      title: String(form.get('title') || '').trim(),
-      description: String(form.get('description') || '').trim(),
-      severity: String(form.get('severity') || ''),
-      priority: String(form.get('priority') || ''),
+    const request = jdtRecommendationRequest(bug, topK)
+    const signature = `${request.path}\n${JSON.stringify(request.body)}`
+    if (!jdtSubmissionKey.current || jdtSubmissionKey.current.signature !== signature) {
+      const key = globalThis.crypto?.randomUUID?.() || `jdt-${Date.now()}-${Math.random().toString(36).slice(2)}`
+      jdtSubmissionKey.current = { signature, key }
     }
-    const topK = Number(form.get('top_k') || 5)
     try {
-      const result = await api('/jdt/bugs?top_k=' + encodeURIComponent(topK), {
+      const result = await api(request.path, {
         method: 'POST',
-        body: JSON.stringify(bug),
+        headers: { 'Idempotency-Key': jdtSubmissionKey.current.key },
+        body: JSON.stringify(request.body),
       })
-      setJdtResult(result)
-      setPage('jdt-results')
+      const bugId = result?.bug?.bug_id
+      if (!bugId) throw new Error('The JDT service did not return a saved bug report ID.')
+      // Reload the persisted recommendation rows so assignment controls use their
+      // server-issued recommendation IDs and the saved assignment state.
+      const savedResult = await api(`/recommendations/${encodeURIComponent(bugId)}`)
+      jdtSubmissionKey.current = null
+      window.history.pushState({ page: 'bug-detail', id: bugId }, '', `/bugs/${encodeURIComponent(bugId)}`)
+      setJdtResult({ ...result, ...savedResult })
+      setData(savedResult)
+      setSelectedId(bugId)
+      setPage('bug-detail')
     } catch (e) {
       if (e?.status === 401) {
         setApiStatus('signin-required')
@@ -389,8 +414,21 @@ function App() {
       }
       setJdtError(readableError(e))
     } finally {
+      jdtRequestLock.current = false
       setJdtLoading(false)
     }
+  }
+
+  const submitJdt = event => {
+    event.preventDefault()
+    const form = new FormData(event.currentTarget)
+    return recommendJdt({
+      component: String(form.get('component') || ''),
+      title: String(form.get('title') || '').trim(),
+      description: String(form.get('description') || '').trim(),
+      severity: String(form.get('severity') || ''),
+      priority: String(form.get('priority') || ''),
+    }, Number(form.get('top_k') || 5))
   }
 
   const currentTitle = pageTitle(page)
@@ -429,6 +467,7 @@ function App() {
           <NavItem active={page === 'developers' || page === 'developer-detail' || page === 'jdt-developer-detail'} icon={<Users/>} label="Developers" onClick={() => { setDeveloperRoster('all'); navigate('developers') }}/>
           <NavItem active={page === 'evaluation'} icon={<Activity/>} label="Evaluation" onClick={() => navigate('evaluation')}/>
           <NavItem active={page === 'scoring-settings'} icon={<Layers3/>} label="Scoring settings" onClick={() => navigate('scoring-settings')}/>
+          {currentUser?.is_admin && <NavItem active={page === 'developer-mappings'} icon={<Users/>} label="Developer mappings" onClick={() => navigate('developer-mappings')}/>}
         </NavGroup>
         <NavGroup label="JDT MODEL" caption="Eclipse JDT ranking">
           <NavItem active={page === 'jdt-new-bug' || page === 'jdt-results'} icon={<Code2/>} label="JDT assignment" onClick={() => navigate('jdt-new-bug')}/>
@@ -460,7 +499,14 @@ function App() {
           <button className="icon-button mobile-menu" onClick={() => setMobileNavOpen(value => !value)} aria-label={mobileNavOpen ? 'Collapse navigation' : 'Expand navigation'}>
             {mobileNavOpen ? <X size={19}/> : <Menu size={20}/>}
           </button>
-          <div className="breadcrumb"><span>DevMatch AI</span><ChevronRight size={14}/><b>{currentTitle}</b></div>
+          <nav className="breadcrumb" aria-label="Breadcrumb">
+            {breadcrumbItems(page).map((item, index) => <Fragment key={`${item.page || item.label}-${index}`}>
+              {index > 0 && <ChevronRight size={14} aria-hidden="true"/>}
+              {item.current
+                ? <b aria-current="page">{item.label}</b>
+                : <button type="button" className="breadcrumb-link" onClick={() => navigate(item.page)}>{item.label}</button>}
+            </Fragment>)}
+          </nav>
         </div>
         <div className="topbar-actions">
           <button className="theme-toggle" type="button" onClick={() => setTheme(value => value === 'dark' ? 'light' : 'dark')} aria-label={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`} title={`Switch to ${theme === 'dark' ? 'light' : 'dark'} theme`}>
@@ -479,18 +525,23 @@ function App() {
         {!page.startsWith('jdt-') && error && <AlertMessage text={error} onRetry={() => loadPage(page, selectedId)}/>}
         {loading && <div className="loading-line" role="status"><span/>Loading workspace data...</div>}
         {page === 'dashboard' && <Dashboard data={data} recentBugs={recentBugs} navigate={navigate} loading={loading}/>}
-        {page === 'new-bug' && <LegacyBugSubmission onSubmit={submit} loading={loading} onUseJdt={draft => { setJdtDraft(draft); navigate('jdt-new-bug') }}/>}
+        {page === 'new-bug' && <LegacyBugSubmission onSubmit={submit} loading={loading} jdtLoading={jdtLoading} jdtError={jdtError} onRecommendJdt={recommendJdt} onUseJdt={draft => { setJdtDraft(draft); navigate('jdt-new-bug') }}/>}
         {page === 'bugs' && <BugHistory data={data} sort={sort} setSort={setSort} searchText={searchText} setSearchText={setSearchText} filters={bugFilters} setFilters={setBugFilters} page={bugPage} setPage={setBugPage} navigate={navigate} loading={loading}/>}
         {page === 'evaluation' && <EvaluationPage data={data} loading={loading}/>}
         {page === 'scoring-settings' && <ScoringSettingsPage data={data} loading={loading}/>}
+        {page === 'developer-mappings' && <DeveloperMappingsPage data={data} loading={loading} onSave={saveDeveloperMapping} onGrantAdministrator={grantAccountAdministrator}/>}
         {page === 'bug-detail' && loading && !data ? <DetailSkeleton/>
           : page === 'bug-detail' && bugDetailRenderer === 'jdt'
-          ? <JdtResults data={{ ...data,
+            ? <JdtResults currentUser={currentUser} data={{ ...data,
             candidate_count: data.recommendations?.[0]?.candidate_count || data.recommendations?.length || 0,
             prediction_timestamp: data.recommendations?.[0]?.prediction_timestamp || data.bug.created_at,
-          }} onNew={() => navigate('jdt-new-bug')}/>
+          }} onNew={() => navigate('jdt-new-bug')} onAssignmentStateChange={assignmentState => setData(current => current ? ({
+            ...current,
+            bug: { ...current.bug, status: 'CLOSED', assignee: assignmentState.assignee, assignee_name: assignmentState.assignee_name },
+            assignment_state: assignmentState,
+          }) : current)}/>
           : page === 'bug-detail' && bugDetailRenderer === 'general'
-            ? <RecommendationDetail data={data}/>
+            ? <RecommendationDetail data={data} currentUser={currentUser}/>
             : page === 'bug-detail' && <UnknownLegacyRecommendationDetail data={data}/>}
         {page === 'developers' && <DevelopersDirectory data={data} searchText={searchText} setSearchText={setSearchText} component={developerComponent} setComponent={setDeveloperComponent} roster={developerRoster} setRoster={setDeveloperRoster} navigate={navigate} loading={loading}/>}
         {page === 'developer-detail' && (loading && !data ? <DetailSkeleton/> : <LegacyDeveloperProfile data={data}/>)}
@@ -512,6 +563,88 @@ function LoginPage() {
     window.location.replace(`/login?next=${encodeURIComponent(next)}`)
   }, [])
   return <main className="login-page"><p role="status">Opening secure sign-in… <a href="/login">Continue</a></p></main>
+}
+
+function DeveloperMappingsPage({ data, loading, onSave, onGrantAdministrator }) {
+  const [selectedDevelopers, setSelectedDevelopers] = useState({})
+  const [savingUser, setSavingUser] = useState(null)
+  const [grantingUser, setGrantingUser] = useState(null)
+  const [notice, setNotice] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => setSelectedDevelopers({}), [data])
+  if (loading && !data) return <DetailSkeleton/>
+  if (!data) return <EmptyState icon={<Users/>} title="Developer mappings unavailable" text="The administrator mapping API did not return account data."/>
+  const mappingByUser = new Map((data.items || []).map(item => [Number(item.user_id), item]))
+  const developerById = new Map((data.developers || []).map(item => [item.developer_id, item]))
+  const mappedByDeveloper = new Map((data.items || []).map(item => [item.developer_id, Number(item.user_id)]))
+  const saveMapping = async (event, account) => {
+    event.preventDefault()
+    const developerId = selectedDevelopers[account.user_id] || ''
+    if (!developerId) return
+    const current = mappingByUser.get(Number(account.user_id))
+    if (current?.developer_id === developerId) return
+    if (current && !window.confirm(`Change ${account.email}'s mapping from ${current.developer_id} to ${developerId}?`)) return
+    setSavingUser(account.user_id)
+    setError('')
+    setNotice('')
+    try {
+      await onSave({ user_id: Number(account.user_id), developer_id: developerId })
+      setNotice(`Mapping saved for ${account.name} (${account.email}).`)
+    } catch (requestError) {
+      setError(readableError(requestError))
+    } finally {
+      setSavingUser(null)
+    }
+  }
+  const grantAdministrator = async account => {
+    if (!account.is_verified || account.is_admin) return
+    if (!window.confirm(`Grant administrator privileges to ${account.name} (${account.email})?`)) return
+    setGrantingUser(account.user_id)
+    setError('')
+    setNotice('')
+    try {
+      await onGrantAdministrator(Number(account.user_id))
+      setNotice(`Administrator privileges granted to ${account.name} (${account.email}).`)
+    } catch (requestError) {
+      setError(readableError(requestError))
+    } finally {
+      setGrantingUser(null)
+    }
+  }
+  return <>
+    <PageHeader eyebrow="ADMINISTRATION" title="Developer account mappings" text="Explicitly link authenticated accounts to existing General or verified JDT developer IDs. Names and email addresses are never used to infer a mapping." icon={Users}/>
+    <section className="surface-card admin-mapping-card">
+      <div className="admin-mapping-intro"><b>Mapping status</b><span>Each account and developer ID can appear in only one mapping. A mapping cannot be changed while its developer has an active task.</span></div>
+      {notice && <p className="selection-confirmed" role="status">{notice}</p>}
+      {error && <p className="feedback-error" role="alert">Mapping could not be saved: {error}</p>}
+      {(data.accounts || []).length === 0
+        ? <EmptyState icon={<Users/>} title="No authenticated accounts" text="There are no accounts available to map."/>
+        : <div className="admin-mapping-list">{data.accounts.map(account => {
+          const current = mappingByUser.get(Number(account.user_id))
+          const selected = selectedDevelopers[account.user_id] ?? current?.developer_id ?? ''
+          return <form className="admin-mapping-row" key={account.user_id} onSubmit={event => saveMapping(event, account)}>
+            <div className="admin-account-identity"><b>{account.name}</b><span>{account.email}</span><small>{account.is_admin ? 'Administrator account' : 'Developer account'} · {account.is_verified ? 'Verified' : 'Unverified'}</small>
+              {!account.is_admin && <button className="button button-secondary admin-grant-button" type="button" disabled={!account.is_verified || grantingUser === account.user_id} onClick={() => grantAdministrator(account)}>{grantingUser === account.user_id ? 'Granting…' : account.is_verified ? 'Grant administrator' : 'Verify account first'}</button>}
+            </div>
+            <div className="admin-current-mapping"><span>Current mapping</span><b>{current ? `${current.name} (${current.developer_id})` : 'Not mapped'}</b><small>{current ? 'Explicitly assigned by an administrator' : 'This account cannot accept a recommendation yet'}</small></div>
+            <label className="admin-developer-select"><span>{current ? 'Choose replacement developer' : 'Choose developer'}</span><select value={selected} onChange={event => { setSelectedDevelopers(values => ({ ...values, [account.user_id]: event.target.value })); setNotice(''); setError('') }}>
+              <option value="">Select a developer ID</option>
+              {(data.developers || []).map(developer => {
+                const ownerUserId = mappedByDeveloper.get(developer.developer_id)
+                const unavailable = ownerUserId != null && ownerUserId !== Number(account.user_id)
+                return <option key={`${developer.source}-${developer.developer_id}`} value={developer.developer_id} disabled={unavailable}>
+                  {developer.name || developer.developer_id} · {developer.developer_id}{developer.source === 'verified_jdt' ? ' · Verified JDT' : ''}{unavailable ? ' · Already mapped' : ''}
+                </option>
+              })}
+            </select></label>
+            <button className="button button-primary" type="submit" disabled={!selected || selected === current?.developer_id || savingUser === account.user_id}>
+              {savingUser === account.user_id ? 'Saving…' : current ? 'Change mapping' : 'Create mapping'}
+            </button>
+          </form>
+        })}</div>}
+      <small className="field-help">This page displays account names, emails, verification and administrator status only. Passwords, hashes, tokens, and session data are never returned.</small>
+    </section>
+  </>
 }
 
 function EvaluationPage({ data, loading }) {
@@ -703,7 +836,7 @@ function CardHeading({ icon, title, subtitle, action }) {
   return <div className="card-heading"><div className="card-heading-main"><span className="card-heading-icon">{icon}</span><div><h2>{title}</h2><p>{subtitle}</p></div></div>{action}</div>
 }
 
-function LegacyBugSubmission({ onSubmit, loading }) {
+function LegacyBugSubmission({ onSubmit, loading, jdtLoading, jdtError, onRecommendJdt, onUseJdt }) {
   const [metadataValues, setMetadataValues] = useState({ product: '', component: '', severity: 'unknown', priority: 'unknown' })
   const [metadataSources, setMetadataSources] = useState({})
   const [metadataOptions, setMetadataOptions] = useState({ products: [], components: [] })
@@ -775,10 +908,24 @@ function LegacyBugSubmission({ onSubmit, loading }) {
   })
   const needsMetadataConfirmation = field => Boolean(metadataPreview?.fields?.[field]?.requires_confirmation && metadataSources[field] !== 'provided_by_user')
   const generalReviewReady = Boolean(metadataPreview && titleValue.length >= 3 && descriptionValue.length >= 5)
+  const jdtReviewReady = generalReviewReady && jdtComponentCanSubmit(metadataValues.component, metadataPreview?.fields?.component, reviewConfirmations.component)
+  const submitReviewedReport = event => {
+    if (!isJdt) return onSubmit(event)
+    event.preventDefault()
+    if (!jdtReviewReady || jdtLoading) return
+    const topK = Number(event.currentTarget.elements.top_k.value || 5)
+    onRecommendJdt?.({
+      component: metadataValues.component,
+      title: titleValue.trim(),
+      description: descriptionValue.trim(),
+      severity: metadataValues.severity,
+      priority: metadataValues.priority,
+    }, topK)
+  }
   return <>
     <PageHeader eyebrow="UPLOAD AND ANALYZE" title="New bug report" text="Upload a report document. DevMatch extracts a draft for you to review before ranking developers." icon={Bug}/>
-    <div className="info-banner"><Layers3 size={18}/><span>This page uses the General recommendation workflow. Reports identified as JDT can be continued in the separate JDT LinearSVC workflow.</span></div>
-    <form className="surface-card form-card" onSubmit={onSubmit}>
+    <div className="info-banner"><Layers3 size={18}/><span>Upload a report, review extracted metadata, then rank developers. JDT reports use the verified JDT LinearSVC workflow.</span></div>
+    <form className="surface-card form-card" onSubmit={submitReviewedReport}>
       <div className="form-section-title"><span className="step-number">01</span><div><h2>Upload report</h2><p>Supported: searchable PDF, DOCX, or UTF-8 TXT. Maximum 5 MB.</p></div></div>
       <BugDocumentUpload workflow="general" onAnalyze={analyze} onSelected={() => { setMetadataPreview(null); setDocumentName(''); setMetadataError(''); setMetadataSources({}); setReviewConfirmations({ title: false, product: false, component: false }) }} loading={metadataLoading} error={metadataError}/>
       {metadataPreview && <>
@@ -806,8 +953,9 @@ function LegacyBugSubmission({ onSubmit, loading }) {
         </div>}
         <p className="metadata-footnote">Reporting time is generated by the server on submission. Assignee, resolution time, and resolution are not created for a new report.</p>
       </section>
-      {isJdt && <div className="info-banner jdt-info"><Code2 size={17}/><span>The extracted product is JDT. Continue with its verified LinearSVC workflow to preserve the correct ranking.</span><button type="button" className="button button-secondary" onClick={useJdtWorkflow}>Continue in JDT workflow</button></div>}
-      <div className="form-footer"><label className="shortlist-size-select"><span>Developer shortlist</span><select name="top_k" defaultValue="5"><option value="5">Top 5</option><option value="10">Top 10</option></select></label>{isJdt ? <span className="field-help">Use the JDT workflow above for JDT reports.</span> : <button className="button button-primary" disabled={loading || !generalReviewReady}>{loading ? <><Loader2 className="spin" size={16}/> Generating recommendations...</> : <>Recommend developers <ArrowUpRight size={16}/></>}</button>}</div>
+      {isJdt && <div className="info-banner jdt-info"><Code2 size={17}/><span>JDT will be ranked with the verified LinearSVC model and JDT feature pipeline.</span><button type="button" className="button button-secondary" onClick={useJdtWorkflow}>Open JDT report editor</button></div>}
+      {isJdt && jdtError && <AlertMessage text={jdtError}/>}
+      <div className="form-footer"><label className="shortlist-size-select"><span>Developer shortlist</span><select name="top_k" defaultValue="5"><option value="5">Top 5</option><option value="10">Top 10</option></select></label><button className="button button-primary" disabled={isJdt ? (jdtLoading || !jdtReviewReady) : (loading || !generalReviewReady)}>{(isJdt ? jdtLoading : loading) ? <><Loader2 className="spin" size={16}/> Generating recommendations...</> : <>Recommend developers <ArrowUpRight size={16}/></>}</button></div>
       </>}
     </form>
   </>
@@ -915,8 +1063,11 @@ function BugHistory({ data, sort, setSort, searchText, setSearchText, filters, s
 function LegacyBugDetail({ data }) {
   if (!data?.bug) return <EmptyState icon={<Bug/>} title="Report not found" text="Return to bug history and select a report."/>
   const recs = data.recommendations || []
+  const assignmentState = data.assignment_state || {}
+  const assignedName = assignmentState.assignee_name || assignmentState.assignee || ''
   return <>
     <PageHeader eyebrow={`BUG REPORT / #${data.bug.bug_id}`} title={data.bug.title} text={`${data.bug.product} / ${data.bug.component} / ${data.bug.severity} / ${data.bug.priority}`} action={<ProductTag product={data.bug.product}/>}/>
+    {assignmentState.closed && <p className="selection-confirmed" role="status"><b>Status: CLOSED</b>{assignedName ? ` · Assigned to ${assignedName}` : ' · No longer open for acceptance.'}</p>}
     {recs.some(item => item.status === 'manual_review') && <AlertMessage tone="warning" text="One or more candidates have limited evidence. Review the recommendation details before assigning."/>}
     <section className="surface-card detail-description"><div className="detail-label"><FileClock size={16}/> Bug description</div><p>{data.bug.description || 'No description provided.'}</p><small>Submitted {formatDate(data.bug.created_at)}</small></section>
     <SectionHeading title="Recommended developers" text="Composite ranking and supporting evidence from the saved response."/>
@@ -927,14 +1078,18 @@ function LegacyBugDetail({ data }) {
   </>
 }
 
-function RecommendationDetail({ data }) {
+function RecommendationDetail({ data, currentUser }) {
   const bug = data?.bug || {}
-  const [assignmentClosed, setAssignmentClosed] = useState(Boolean(data?.assignment_state?.closed))
-  const [assignmentAssignee, setAssignmentAssignee] = useState(data?.assignment_state?.assignee || '')
+  const persistedAssignedIds = data?.assignment_state?.assigned_developer_ids || []
+  const persistedAssignee = data?.assignment_state?.assignee || bug.assignee || ''
+  const persistedAssigneeName = data?.assignment_state?.assignee_name || bug.assignee_name || persistedAssignee
+  const persistedClosed = assignmentIsClosed({ status: bug.status, assignee: persistedAssignee, assignedDeveloperIds: persistedAssignedIds, closed: data?.assignment_state?.closed })
+  const [assignmentClosed, setAssignmentClosed] = useState(persistedClosed)
+  const [assignmentAssignee, setAssignmentAssignee] = useState(persistedAssigneeName)
   useEffect(() => {
-    setAssignmentClosed(Boolean(data?.assignment_state?.closed))
-    setAssignmentAssignee(data?.assignment_state?.assignee || '')
-  }, [bug.bug_id, data?.assignment_state?.closed, data?.assignment_state?.assignee])
+    setAssignmentClosed(persistedClosed)
+    setAssignmentAssignee(persistedAssigneeName)
+  }, [bug.bug_id, persistedClosed, persistedAssignee, persistedAssigneeName])
   if (!data?.bug) return <section className="surface-card"><EmptyState icon={<Bug/>} title="Report not found" text="Return to bug history and select a report."/></section>
   const recommendations = Array.isArray(data.recommendations) ? data.recommendations : []
   const scores = recommendations.map(item => item.final_score)
@@ -946,15 +1101,15 @@ function RecommendationDetail({ data }) {
       <span className="detail-summary-item"><b>Bug ID</b><span>#{bug.bug_id}</span></span>
       <span className="detail-summary-item"><b>Component</b><span>{bug.component || 'Unavailable'}</span></span>
       <span className="detail-summary-item"><b>Submitted</b><span>{formatDateTime(bug.created_at)}</span></span>
-      <span className="detail-summary-item"><b>Status</b><span>{assignmentClosed ? `Closed${assignmentAssignee ? ` · Assigned to ${assignmentAssignee}` : ''}` : humanize(bug.status || 'open')}</span></span>
+      <span className="detail-summary-item"><b>Status</b><span>{assignmentClosed ? `CLOSED${assignmentAssignee ? ` · Assigned to ${assignmentAssignee}` : ''}` : humanize(bug.status || 'open')}</span></span>
     </section>
     <SectionHeading title="Recommended developers" text="Ranked candidates and evidence from the saved recommendation response."/>
     {recommendations.length === 0
       ? <section className="surface-card"><EmptyState icon={<Users/>} title="No recommendations returned" text="The recommendation API returned an empty list for this bug."/></section>
-      : <RecommendationShortlist recommendations={recommendations} resetKey={bug.bug_id} bugId={bug.bug_id} assignmentState={data.assignment_state} onAssignmentClosed={assignee => { setAssignmentClosed(true); setAssignmentAssignee(assignee || '') }}>
-        {(item, index, selected, onToggle, assigned, onAccept, accepting, closed) => <RecommendationDetailRow
+      : <RecommendationShortlist recommendations={recommendations} resetKey={bug.bug_id} bugId={bug.bug_id} assignmentState={data.assignment_state} currentUser={currentUser} onAssignmentClosed={state => { setAssignmentClosed(true); setAssignmentAssignee(state?.assignee_name || state?.assignee || '') }}>
+        {(item, index, _selected, _onToggle, assigned, onAccept, accepting, closed, assignmentError, canAccept, acceptanceBlockReason) => <RecommendationDetailRow
           key={item.rec_id || item.developer_id || index} item={item} bugId={bug.bug_id}
-          scoreRatio={relativeScore(item.final_score, scores)} selected={selected} onToggle={onToggle} assigned={assigned} onAccept={onAccept} accepting={accepting} closed={closed}/>}
+          scoreRatio={relativeScore(item.final_score, scores)} assigned={assigned} onAccept={onAccept} accepting={accepting} closed={closed} assignmentError={assignmentError} canAccept={canAccept} acceptanceBlockReason={acceptanceBlockReason}/>}
       </RecommendationShortlist>}
     <section className="surface-card table-card similar-card">
       <CardHeading icon={<GitBranch/>} title="Similar bugs" subtitle="Retrieved bug reports above the configured cosine threshold"/>
@@ -1001,7 +1156,7 @@ function UnknownLegacyRecommendationDetail({ data }) {
   </>
 }
 
-function RecommendationDetailRow({ item, bugId, scoreRatio, selected, onToggle, assigned = false, onAccept = () => {}, accepting = false, closed = false }) {
+function RecommendationDetailRow({ item, bugId, scoreRatio, assigned = false, onAccept = () => {}, accepting = false, closed = false, assignmentError = '', canAccept = true, acceptanceBlockReason = '' }) {
   const evidence = item.feature_evidence || {}
   const componentCount = evidence.component_resolved_count ?? evidence.temporal_component_resolved_count
   const expertiseValue = item.expertise_score ?? item.components?.expertise
@@ -1020,7 +1175,6 @@ function RecommendationDetailRow({ item, bugId, scoreRatio, selected, onToggle, 
     <div className="detail-rec-heading"><RankBadge rank={item.rank ?? (item.final_rank ?? '—')}/>
       <div className="detail-rec-name"><h3>{item.name || item.developer_name || item.developer_id || 'Developer unavailable'}</h3>
         <small className="mono">{item.developer_id || 'Developer ID unavailable'}</small></div>
-      <DeveloperSelectionCheckbox item={item} selected={selected} onToggle={onToggle} disabled={closed}/>
       <StatusBadge status={item.status}/>
     </div>
     {item.cold_start === true && <span className="cold-start-badge">Limited history: ranked by component history</span>}
@@ -1053,68 +1207,43 @@ function RecommendationDetailRow({ item, bugId, scoreRatio, selected, onToggle, 
         {reason.feature && <small>{reason.feature}{reason.value != null ? `: ${formatEvidenceValue(reason.value)}` : ''}</small>}
       </li>)}</ul> : <p className="muted-copy">No explanation details were returned for this recommendation.</p>}
     </details>
-    <SavedRecommendationFeedback recommendation={item} bugId={bugId} assigned={assigned} accepting={accepting} closed={closed} onAccept={onAccept}/>
+    <SavedRecommendationFeedback recommendation={item} bugId={bugId} assigned={assigned} accepting={accepting} closed={closed} assignmentError={assignmentError} canAccept={canAccept} acceptanceBlockReason={acceptanceBlockReason} onAccept={onAccept}/>
   </article>
 }
 
-function RecommendationShortlist({ recommendations, resetKey, allowAll = false, children, bugId, assignmentState = {}, onAssignmentClosed = () => {} }) {
+function RecommendationShortlist({ recommendations, resetKey, allowAll = false, children, bugId, assignmentState = {}, currentUser, onAssignmentClosed = () => {} }) {
   const [visibleCount, setVisibleCount] = useState(5)
-  const [selectedIds, setSelectedIds] = useState([])
-  const [dialogOpen, setDialogOpen] = useState(false)
   const [assignedIds, setAssignedIds] = useState(assignmentState.assigned_developer_ids || [])
   const [bugClosed, setBugClosed] = useState(Boolean(assignmentState.closed))
-  const [bugAssignee, setBugAssignee] = useState(assignmentState.assignee || '')
-  const [pendingIds, setPendingIds] = useState([])
+  const [bugAssignee, setBugAssignee] = useState(assignmentState.assignee_name || assignmentState.assignee || '')
+  const [acceptedByAdmin, setAcceptedByAdmin] = useState(assignmentState.accepted_by_admin === true)
   const [permissionState, setPermissionState] = useState(assignmentState.permission_state || 'not_requested')
   const [assignmentError, setAssignmentError] = useState('')
+  const [failedDeveloperId, setFailedDeveloperId] = useState('')
+  const [assignmentSuccess, setAssignmentSuccess] = useState(false)
   const [assignmentLoading, setAssignmentLoading] = useState(false)
   const assignmentRequestLock = useRef(null)
   if (!assignmentRequestLock.current) assignmentRequestLock.current = createAssignmentLock()
-  const dialogRef = useRef(null)
   const visible = visibleShortlist(recommendations, visibleCount)
-  const selectedItems = recommendations.filter(item => selectedIds.includes(item.developer_id))
 
   useEffect(() => {
     setVisibleCount(5)
-    setSelectedIds([])
-    setDialogOpen(false)
     setAssignedIds(assignmentState.assigned_developer_ids || [])
     setBugClosed(Boolean(assignmentState.closed))
-    setBugAssignee(assignmentState.assignee || '')
-    setPendingIds([])
+    setBugAssignee(assignmentState.assignee_name || assignmentState.assignee || '')
+    setAcceptedByAdmin(assignmentState.accepted_by_admin === true)
     setPermissionState(assignmentState.permission_state || 'not_requested')
     setAssignmentError('')
+    setFailedDeveloperId('')
+    setAssignmentSuccess(false)
   }, [resetKey])
 
-  useEffect(() => {
-    const dialog = dialogRef.current
-    if (!dialog) return
-    if (dialogOpen && !dialog.open) dialog.showModal()
-    if (!dialogOpen && dialog.open) dialog.close()
-  }, [dialogOpen])
-
-  const toggleDeveloper = developerId => setSelectedIds(current => (
-    current.includes(developerId)
-      ? current.filter(value => value !== developerId)
-      : [...current, developerId]
-  ))
-  const proceed = () => {
-    if (bugClosed || !selectedItems.length) return
-    acceptSelected()
-  }
-  const cancelMultipleSelection = event => {
-    event?.preventDefault?.()
-    setDialogOpen(false)
-    setPendingIds([])
-  }
-  const confirmMultipleSelection = () => {
-    submitAssignment(pendingIds, true)
-  }
-  const submitAssignment = async (developerIds, approveMultiple = false) => {
+  const submitAssignment = async developerId => {
+    const developerIds = [developerId]
     if (bugClosed) return
     let payload
     try {
-      payload = assignmentPayload(bugId, recommendations, developerIds, approveMultiple)
+      payload = assignmentPayload(bugId, recommendations, developerIds, false)
     } catch (error) {
       setAssignmentError(error.message)
       return
@@ -1122,18 +1251,13 @@ function RecommendationShortlist({ recommendations, resetKey, allowAll = false, 
     if (!assignmentRequestLock.current.acquire()) return
     setAssignmentLoading(true)
     setAssignmentError('')
+    setFailedDeveloperId('')
+    setAssignmentSuccess(false)
     try {
       const response = await api('/assignments/accept', {
         method: 'POST',
         body: JSON.stringify(payload),
       })
-      if (response.permission_required) {
-        if (response.permission_state !== 'permission_pending') throw new Error('The server did not create a pending approval state.')
-        setPermissionState(response.permission_state)
-        setPendingIds(payload.developer_ids)
-        setDialogOpen(true)
-        return
-      }
       if (response.assigned !== true || !Array.isArray(response.developer_ids)
           || response.developer_ids.length !== payload.developer_ids.length
           || payload.developer_ids.some(id => !response.developer_ids.includes(id))) {
@@ -1142,69 +1266,75 @@ function RecommendationShortlist({ recommendations, resetKey, allowAll = false, 
       setPermissionState(response.permission_state || 'not_requested')
       setAssignedIds(response.developer_ids)
       setBugClosed(Boolean(response.closed ?? response.bug_status === 'CLOSED'))
-      setBugAssignee(response.assignee || response.developer_ids[0] || '')
-      onAssignmentClosed(response.assignee || response.developer_ids[0])
-      setPendingIds([])
-      setDialogOpen(false)
+      const nextAssignmentState = {
+        assigned_developer_ids: response.developer_ids,
+        permission_state: response.permission_state || 'single_assignment',
+        bug_status: response.bug_status || 'CLOSED',
+        assignee: response.assignee || response.developer_ids[0] || '',
+        assignee_name: response.assignee_name || response.assignee || response.developer_ids[0] || '',
+        accepted_by_admin: response.accepted_by_admin === true,
+        accepted_by_user_id: response.accepted_by_user_id ?? null,
+        closed: true,
+      }
+      setBugAssignee(nextAssignmentState.assignee_name)
+      setAcceptedByAdmin(nextAssignmentState.accepted_by_admin)
+      setAssignmentSuccess(true)
+      onAssignmentClosed(nextAssignmentState)
     } catch (error) {
-      if (error?.status === 409) { setBugClosed(true); onAssignmentClosed('') }
+      if (error?.status === 409) {
+        setAssignmentSuccess(false)
+        try {
+          const latest = await api(`/recommendations/${encodeURIComponent(bugId)}`)
+          const latestState = latest.assignment_state || {}
+          setAssignedIds(latestState.assigned_developer_ids || [])
+          setBugClosed(Boolean(latestState.closed))
+          setBugAssignee(latestState.assignee_name || latestState.assignee || '')
+          setAcceptedByAdmin(latestState.accepted_by_admin === true)
+          setPermissionState(latestState.permission_state || 'not_requested')
+          onAssignmentClosed(latestState)
+        } catch {
+          setBugClosed(true)
+          onAssignmentClosed({ closed: true, bug_status: 'CLOSED' })
+        }
+      }
       setAssignmentError(readableError(error))
+      setFailedDeveloperId(developerId)
     } finally {
       assignmentRequestLock.current.release()
       setAssignmentLoading(false)
     }
   }
-  const acceptDeveloper = developerId => submitAssignment([...new Set([...assignedIds, developerId])], false)
-  const acceptSelected = () => {
-    if (!selectedIds.length) return
-    submitAssignment([...new Set([...assignedIds, ...selectedIds])], false)
-  }
-  const selectedNames = selectedItems.map(item => item.name || item.developer_name || item.developer_id)
-
+  const acceptDeveloper = developerId => submitAssignment(developerId)
   return <>
     <section className="surface-card shortlist-tools" aria-label="Developer selection">
       <div className="shortlist-tools-main">
-        <div><h3>Assign from the ranked shortlist</h3><p>One developer is assigned directly. Multiple developers require explicit approval.</p></div>
+        <div><h3>Ranked developer shortlist</h3><p>Accept one developer to assign and close this bug. Other candidates can no longer accept it.</p></div>
         <div className="shortlist-size-buttons" role="group" aria-label="Number of recommendations to display">
           {[5, 10].map(size => <button type="button" key={size} className={`button button-quiet${visibleCount === size ? ' selected' : ''}`} aria-pressed={visibleCount === size} disabled={recommendations.length < size} onClick={() => setVisibleCount(size)}>Top {size}</button>)}
           {allowAll && recommendations.length > 10 && <button type="button" className={`button button-quiet${visibleCount >= recommendations.length ? ' selected' : ''}`} aria-pressed={visibleCount >= recommendations.length} onClick={() => setVisibleCount(recommendations.length)}>All {recommendations.length}</button>}
         </div>
       </div>
       {recommendations.length < visibleCount && <small className="muted-copy">Showing all {recommendations.length} candidates returned. Choose a larger shortlist before submission to receive more.</small>}
-      <div className="shortlist-proceed">
-        <span>{selectedItems.length ? `Selected: ${selectedNames.join(', ')}` : 'Select one or more ranked candidates below.'}</span>
-        <button type="button" className="button button-secondary shortlist-proceed-button" disabled={bugClosed || !selectedItems.length || assignmentLoading} onClick={proceed}>
-          {assignmentLoading ? 'Saving…' : selectedItems.length > 1 || assignedIds.length ? 'Review multiple assignment' : 'Assign selected developer'}
-        </button>
-      </div>
-      {bugClosed && <p className="selection-confirmed" role="status"><b>Closed</b>{bugAssignee ? ` · Assigned to ${bugAssignee}` : ' · This bug report is no longer open for acceptance.'}</p>}
+      {bugClosed && <p className="selection-confirmed" role="status"><b>{assignmentSuccess ? 'Bug successfully assigned' : 'Status: CLOSED'}</b>{bugAssignee ? ` · Assigned to: ${bugAssignee}` : ' · This bug report is no longer open for acceptance.'}{assignmentSuccess && ' · Status: CLOSED'}</p>}
+      {bugClosed && acceptedByAdmin && <p className="mapping-required-notice" role="status">Accepted by an administrator on behalf of the selected developer. The developer remains the assignee.</p>}
       {!bugClosed && permissionState !== 'not_requested' && <p className="selection-confirmed" role="status">Assignment permission: {humanize(permissionState)}{assignedIds.length ? ` · Assigned: ${assignedIds.join(', ')}` : ''}</p>}
-      {assignmentError && <p className="feedback-error" role="alert">Assignment could not be saved: {assignmentError}</p>}
+      {!bugClosed && !currentUser?.is_admin && !currentUser?.developer_id && <p className="mapping-required-notice" role="status">Your account is not mapped to a developer. An administrator must create an explicit account mapping before you can accept a recommendation. Reject feedback remains available.</p>}
+      {!bugClosed && currentUser?.developer_id && <p className="mapping-required-notice" role="status">This account is mapped to {currentUser.developer_id} and can accept only that developer’s recommendation.</p>}
+      {!bugClosed && currentUser?.is_admin && <p className="mapping-required-notice" role="status">Administrator action: accept any recommended developer on their behalf. The selected developer remains the assignee.</p>}
     </section>
     <div className={allowAll ? 'jdt-recommendation-list' : 'detail-recommendation-list'}>
-      {visible.map((item, index) => children(item, index, selectedIds.includes(item.developer_id), () => { if (!bugClosed) toggleDeveloper(item.developer_id) }, assignedIds.includes(item.developer_id), () => acceptDeveloper(item.developer_id), assignmentLoading, bugClosed))}
+      {visible.map((item, index) => {
+        const canAccept = canAcceptRecommendation(currentUser, item.developer_id)
+        const acceptanceBlockReason = canAccept ? '' : currentUser?.developer_id
+          ? `Your account is mapped to ${currentUser.developer_id}.`
+          : currentUser ? 'An administrator must explicitly map your account before you can accept.' : 'Checking your account mapping…'
+        return children(item, index, false, () => {}, assignedIds.includes(item.developer_id), () => acceptDeveloper(item.developer_id), assignmentLoading, bugClosed, failedDeveloperId === item.developer_id ? assignmentError : '', canAccept, acceptanceBlockReason)
+      })}
     </div>
-    <dialog ref={dialogRef} className="selection-dialog" aria-labelledby={`selection-dialog-title-${resetKey}`} onCancel={cancelMultipleSelection}>
-      <h2 id={`selection-dialog-title-${resetKey}`}>Approve multiple assignment?</h2>
-      <p>Multiple developers cannot be assigned without your approval. Approving records permission and assigns the listed developers to this bug.</p>
-      <ul>{pendingIds.map(id => { const item = recommendations.find(candidate => candidate.developer_id === id); return <li key={id}>{item?.name || item?.developer_name || id}</li> })}</ul>
-      <div className="selection-dialog-actions">
-        <button type="button" className="button button-quiet" onClick={cancelMultipleSelection}>Cancel</button>
-        <button type="button" className="button button-primary" disabled={assignmentLoading} onClick={confirmMultipleSelection}>Approve and assign selected developers</button>
-      </div>
-    </dialog>
   </>
 }
 
-function DeveloperSelectionCheckbox({ item, selected, onToggle, disabled = false }) {
-  const label = item.name || item.developer_name || item.developer_id || 'developer'
-  return <label className="developer-select-control">
-    <input type="checkbox" checked={Boolean(selected)} onChange={onToggle} disabled={disabled} aria-label={`Select ${label}`}/>
-    <span>Select</span>
-  </label>
-}
-
-function SavedRecommendationFeedback({ recommendation, bugId, assigned = false, accepting = false, closed = false, onAccept = () => {} }) {
+function SavedRecommendationFeedback({ recommendation, bugId, assigned = false, accepting = false, closed = false, assignmentError = '', canAccept = true, acceptanceBlockReason = '', isAdminActor = false, onAccept = () => {} }) {
   // The GET recommendation response currently contains no prior feedback, so this selection is session-only.
   const [feedback, setFeedback] = useState(recommendation.feedback?.action || recommendation.feedback_action || '')
   const [error, setError] = useState('')
@@ -1237,21 +1367,23 @@ function SavedRecommendationFeedback({ recommendation, bugId, assigned = false, 
   return <div className="feedback-control detail-feedback">
     <span>Was this recommendation useful?</span>
     <div>
-      <button type="button" className={`button button-secondary${assigned || feedback === 'accepted' ? ' selected' : ''}`}
+      {(!closed || assigned) && <button type="button" className={`button button-secondary${assigned || feedback === 'accepted' ? ' selected' : ''}`}
         aria-pressed={assigned || feedback === 'accepted'} aria-busy={accepting}
-        disabled={sending || acceptButtonDisabled({ assigned, loading: accepting, hasRecommendationId: Boolean(recommendationId), closed })}
+        disabled={sending || !canAccept || acceptButtonDisabled({ assigned, loading: accepting, hasRecommendationId: Boolean(recommendationId), closed })}
         onClick={event => { event.preventDefault(); event.stopPropagation(); onAccept() }}>
-        {assigned ? 'Assigned' : closed ? 'Closed' : accepting ? 'Assigning…' : feedback === 'accepted' ? 'Accepted' : 'Accept'}
-      </button>
+        {assigned ? 'Assigned' : accepting ? 'Assigning…' : feedback === 'accepted' ? 'Accepted' : 'Accept'}
+      </button>}
       <button type="button" className={`button button-secondary${feedback === 'rejected' ? ' selected' : ''}`}
         aria-pressed={feedback === 'rejected'} disabled={sending || !recommendationId}
         onClick={() => submitFeedback('rejected')}>{feedback === 'rejected' ? 'Rejected' : 'Reject'}</button>
     </div>
+    {!closed && !assigned && !canAccept && <small className="field-help">{acceptanceBlockReason}</small>}
+    {!closed && isAdminActor && canAccept && <small className="field-help">Administrator action: accepting assigns this recommendation to the selected developer on their behalf.</small>}
     {sending && <small role="status">Sending feedback…</small>}
     {assigned && <small className="feedback-session-note">Assignment is recorded for this bug.</small>}
-    {closed && !assigned && <small className="feedback-session-note">This bug report is closed and no longer open for acceptance.</small>}
     {!assigned && feedback === 'accepted' && <small className="feedback-session-note">Accepted for this session.</small>}
     {error && <small className="feedback-error" role="alert">Feedback could not be saved: {error}</small>}
+    {assignmentError && <small className="feedback-error" role="alert">Assignment could not be saved: {assignmentError}</small>}
   </div>
 }
 
@@ -1504,7 +1636,7 @@ function JdtBugSubmission({ onSubmit, loading, initialDraft }) {
   </>
 }
 
-function JdtResults({ data, onNew }) {
+function JdtResults({ data, onNew, currentUser, onAssignmentStateChange = () => {} }) {
   const [workload, setWorkload] = useState(null)
   const [workloadLoading, setWorkloadLoading] = useState(false)
   const [workloadError, setWorkloadError] = useState('')
@@ -1573,13 +1705,19 @@ function JdtResults({ data, onNew }) {
   const recommendations = data.recommendations || []
   const workloadByDeveloper = new Map((workload?.items || []).map(item => [item.developer_id, item]))
   const workloadNotice = jdtWorkloadNotice(workload, workloadError)
+  const bugClosed = Boolean(data.assignment_state?.closed || ['CLOSED', 'RESOLVED', 'VERIFIED'].includes(String(data.bug?.status || '').toUpperCase()))
   return <>
     <PageHeader eyebrow="JDT RECOMMENDATION" title="Recommended developers" text={data.bug?.title || 'Member 2 ranking with Member 3 ordinal utility and evidence support.'} icon={Target} action={<button className="button button-primary" onClick={onNew}><Bug size={16}/> New JDT report</button>}/>
-    <div className="result-context"><span className="context-product"><Code2 size={16}/>{data.bug?.product} / {data.bug?.component}</span><span><Clock3 size={15}/> Server time {formatDateTime(data.prediction_timestamp || data.created_at)}</span><span><Users size={15}/>{formatNumber(data.candidate_count)} candidates scored</span></div>
+    <div className="result-context"><span className="context-product"><Code2 size={16}/>{data.bug?.product} / {data.bug?.component}</span><span><Clock3 size={15}/> Server time {formatDateTime(data.prediction_timestamp || data.created_at)}</span><span><Users size={15}/>{formatNumber(data.candidate_count)} candidates scored</span>{bugClosed && <span className="selection-confirmed" role="status"><b>CLOSED</b>{(data.assignment_state?.assignee_name || data.assignment_state?.assigned_developer?.name || data.assignment_state?.assignee) ? ` · Assigned to ${data.assignment_state?.assignee_name || data.assignment_state?.assigned_developer?.name || data.assignment_state?.assignee}` : ''}</span>}</div>
     <div className="score-legend" aria-label="Score definitions"><span><i className="legend-square rank"/>Ordinal rank utility (not probability)</span><span><i className="legend-square margin"/>LinearSVC decision margin (uncalibrated)</span><span><i className="legend-square evidence"/>Heuristic evidence support (uncalibrated)</span></div>
     {recommendations.length === 0 ? <section className="surface-card"><EmptyState icon={<Users/>} title="No recommendations returned" text="The API returned an empty recommendation list."/></section>
-      : <RecommendationShortlist recommendations={recommendations} resetKey={data.bug?.bug_id} allowAll>
-        {(item, index, selected, onToggle) => <JdtRecommendation key={item.developer_id} item={item} workload={workloadByDeveloper.get(item.developer_id)} index={index} bugId={data.bug?.bug_id} selected={selected} onToggle={onToggle} scoreRatio={relativeScore(item.ml_score, recommendations.map(rec => rec.ml_score))}/>}
+      : <RecommendationShortlist recommendations={recommendations} resetKey={data.bug?.bug_id} bugId={data.bug?.bug_id} assignmentState={data.assignment_state} currentUser={currentUser} onAssignmentClosed={onAssignmentStateChange} allowAll>
+        {(item, index, _selected, _onToggle, assigned, onAccept, accepting, closed, assignmentError, canAccept, acceptanceBlockReason) => <JdtRecommendation
+          key={item.developer_id} item={item} workload={workloadByDeveloper.get(item.developer_id)} index={index}
+          bugId={data.bug?.bug_id} assigned={assigned} onAccept={onAccept} accepting={accepting}
+          closed={closed} assignmentError={assignmentError} canAccept={canAccept} acceptanceBlockReason={acceptanceBlockReason}
+          isAdminActor={currentUser?.is_admin === true}
+          scoreRatio={relativeScore(item.ml_score, recommendations.map(rec => rec.ml_score))}/>}
       </RecommendationShortlist>}
     <RelatedHistoricalJdtReports
       items={relatedReports}
@@ -1619,7 +1757,7 @@ function JdtResults({ data, onNew }) {
   </>
 }
 
-function JdtRecommendation({ item, workload, index, bugId, scoreRatio, selected, onToggle }) {
+function JdtRecommendation({ item, workload, index, bugId, scoreRatio, assigned = false, onAccept = () => {}, accepting = false, closed = false, assignmentError = '', canAccept = true, acceptanceBlockReason = '', isAdminActor = false }) {
   const evidence = item.member2_evidence || item.evidence || {}
   const recency = componentRecencyPresentation(evidence)
   const recentActivity = recentActivityPresentation(workload)
@@ -1639,7 +1777,6 @@ function JdtRecommendation({ item, workload, index, bugId, scoreRatio, selected,
   return <article className={`surface-card jdt-result-card${index === 0 ? ' is-top-ranked' : ''}`}>
     <div className="result-card-heading">
       <div className="result-developer"><RankBadge rank={rank}/><div><h2>{item.developer_id}</h2><p>{profileHistory}</p></div></div>
-      <DeveloperSelectionCheckbox item={item} selected={selected} onToggle={onToggle}/>
       <StatusBadge status={item.status}/>
     </div>
     <div className="jdt-score-grid">
@@ -1652,7 +1789,7 @@ function JdtRecommendation({ item, workload, index, bugId, scoreRatio, selected,
       <Diagnostic icon={<Layers3/>} label="Verified historical component expertise" value={displayNumber(item.expertise_score ?? item.components?.expertise)} note="Based on verified JDT training assignments."/>
       <Diagnostic icon={<Clock3/>} label="Historical component assignment timing" value={recency.value} note={recency.note}/>
       <Diagnostic icon={<Activity/>} label="Current open JDT workload" value={workload?.status || 'Unavailable'} note={workloadValue}/>
-      <Diagnostic icon={<Clock3/>} label="Recent verified developer activity" value={recentActivity.value} note={recentActivity.note}/>
+      <Diagnostic icon={<Clock3/>} label="Latest assigned JDT bug update" value={recentActivity.value} note={recentActivity.note}/>
     </div>
     <details className="disclosure result-evidence-disclosure">
       <summary><span><Layers3 size={16}/> Inspect model contributions and verified evidence</span><ChevronDown size={16}/></summary>
@@ -1671,7 +1808,7 @@ function JdtRecommendation({ item, workload, index, bugId, scoreRatio, selected,
       <summary><span><Sparkles size={16}/> Why this developer appears here</span><ChevronDown size={16}/></summary>
       {explanations.length ? <ul className="plain-explanations">{explanations.map((explanation, explanationIndex) => <li key={explanationIndex}><Check size={15}/><span>{typeof explanation === 'string' ? explanation : explanation?.text || JSON.stringify(explanation)}</span></li>)}</ul> : <p className="muted-copy">No explanation text was returned.</p>}
     </details>
-    <RecommendationFeedback recommendation={item} bugId={bugId}/>
+    <SavedRecommendationFeedback recommendation={item} bugId={bugId} assigned={assigned} accepting={accepting} closed={closed} assignmentError={assignmentError} canAccept={canAccept} acceptanceBlockReason={acceptanceBlockReason} isAdminActor={isAdminActor} onAccept={onAccept}/>
     <div className="workload-note"><Activity size={15}/><span><b>Current workload: {workload?.status || 'Unavailable'} ({workloadValue}).</b> {workloadNote} Workload is informational and does not affect ranking.</span></div>
   </article>
 }
@@ -1844,7 +1981,7 @@ function pageTitle(page) {
     dashboard: 'Overview', 'new-bug': 'New bug report', bugs: 'Bug history', 'bug-detail': 'Bug details',
     developers: 'Developers', 'developer-detail': 'Developer profile', 'jdt-new-bug': 'JDT assignment',
     'jdt-results': 'JDT recommendations', 'jdt-developer-detail': 'JDT profile',
-    evaluation: 'Evaluation', 'scoring-settings': 'Scoring settings',
+    evaluation: 'Evaluation', 'scoring-settings': 'Scoring settings', 'developer-mappings': 'Developer mappings',
   }
   return titles[page] || 'Workspace'
 }

@@ -186,6 +186,89 @@ def test_upload_api_requires_auth_and_does_not_persist_document_or_bug(tmp_path,
     assert before == after == 1
 
 
+@pytest.mark.parametrize("file_type", ["docx", "pdf"])
+def test_uploaded_document_general_report_keeps_one_bug_id_through_assignment_and_reload(file_type, tmp_path, monkeypatch):
+    target = tmp_path / "uploaded-docx-exclusive-assignment.sqlite"
+    monkeypatch.setattr(db, "DB_PATH", target)
+    db.init_db(target)
+    password = "TestOnly!Password42"
+    password_hash = main._hash_password(password)
+    with db.connect(target) as connection:
+        connection.execute(
+            "INSERT INTO bugs(product,component,title,description,created_at,status) VALUES('eclipse','ui','Seed','Seed','2020-01-01T00:00:00Z','RESOLVED')"
+        )
+        connection.execute("INSERT INTO developers(developer_id,name) VALUES('docx-dev','DOCX Developer')")
+        connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,1,'test')",
+            ("Isolated admin", main.LOGIN_ACCOUNT_EMAIL.strip().casefold(), password_hash),
+        )
+        developer_user_id = connection.execute(
+            "INSERT INTO auth_users(name,email,password_hash,is_verified,is_admin,created_at) VALUES(?,?,?,1,0,'test')",
+            ("DOCX Developer", "docx-dev@example.test", password_hash),
+        ).lastrowid
+        connection.execute(
+            "INSERT INTO account_developer_mappings(user_id,developer_id,created_at,updated_at) VALUES(?,?,?,?)",
+            (developer_user_id, "docx-dev", "test", "test"),
+        )
+
+    def fake_pipeline(bug, top_k=5, **_kwargs):
+        item = {
+            "rank": 1, "developer_id": "docx-dev", "name": "DOCX Developer",
+            "final_score": 0.9, "confidence": 0.7, "status": "recommended",
+            "components": {"expertise": 0.9}, "feature_evidence": {}, "explanations": [],
+            "synthetic_historical_activity": {"last_activity_at": None, "days_since_activity": None},
+            "recent_activity_history": {},
+        }
+        return {"bug": bug, "created_at": bug["created_at"], "recommendations": [item], "similar_bugs": []}
+
+    monkeypatch.setattr(main, "run_pipeline", fake_pipeline)
+    report = "Title: Uploaded dialog crash\nProduct: Eclipse\nComponent: UI\nSeverity: Major\nPriority: P1\nThe dialog crashes when opened."
+    if file_type == "docx":
+        filename = "uploaded-report.docx"
+        content_type = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+        document_bytes = _docx_bytes(report)
+    else:
+        filename = "uploaded-report.pdf"
+        content_type = "application/pdf"
+        document_bytes = _pdf_bytes(report)
+    upload_headers = {"content-type": content_type, "x-upload-filename": filename}
+    with ASGITestClient(main.app) as admin:
+        analyzed = admin.request(
+            "POST", "/api/metadata/analyze-document?workflow=general",
+            document_bytes, headers=upload_headers,
+        )
+        assert analyzed.status_code == 200, analyzed.text
+        metadata = analyzed.json()
+        submitted = admin.post("/api/bugs", json={
+            "product": metadata["fields"]["product"]["value"],
+            "component": metadata["fields"]["component"]["value"],
+            "severity": metadata["fields"]["severity"]["value"],
+            "priority": metadata["fields"]["priority"]["value"],
+            "title": metadata["extracted_title"],
+            "description": metadata["extracted_description"],
+        })
+        assert submitted.status_code == 200, submitted.text
+        bug_id = submitted.json()["bug"]["bug_id"]
+        saved = admin.get(f"/api/recommendations/{bug_id}").json()
+        rec_id = saved["recommendations"][0]["rec_id"]
+
+    developer = ASGITestClient(main.app, authenticated=False)
+    logged_in = developer.post("/login", json={"email": "docx-dev@example.test", "password": password})
+    assert logged_in.status_code == 200, logged_in.text
+    accepted = developer.post("/api/assignments/accept", json={
+        "bug_id": bug_id, "developer_ids": ["docx-dev"], "recommendation_ids": [rec_id],
+    })
+    reloaded = developer.get(f"/api/recommendations/{bug_id}")
+    assert accepted.status_code == 200, accepted.text
+    assert reloaded.status_code == 200, reloaded.text
+    assert reloaded.json()["bug"]["bug_id"] == bug_id
+    assert reloaded.json()["bug"]["status"] == "CLOSED"
+    assert reloaded.json()["assignment_state"]["assignee_name"] == "DOCX Developer"
+    with db.connect(target) as connection:
+        assert connection.execute("SELECT COUNT(*) FROM bugs WHERE bug_id=?", (bug_id,)).fetchone()[0] == 1
+        assert connection.execute("SELECT status,assignee FROM bugs WHERE bug_id=?", (bug_id,)).fetchone()["assignee"] == "docx-dev"
+
+
 def test_upload_api_enforces_request_size_limit(tmp_path, monkeypatch):
     target = tmp_path / "document-size.db"
     monkeypatch.setattr(db, "DB_PATH", target)

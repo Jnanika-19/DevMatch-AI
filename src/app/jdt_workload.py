@@ -18,7 +18,7 @@ BUGZILLA_REST_URL = "https://bugs.eclipse.org/bugs/rest"
 JDT_PRODUCT = "JDT"
 WORKLOAD_SOURCE = "Eclipse Bugzilla REST API (legacy)"
 ACTIVITY_UNAVAILABLE_EXPLANATION = (
-    "The verified workload response does not include a per-developer activity timestamp."
+    "A Bugzilla last_change_time for an assigned JDT bug could not be verified."
 )
 REQUEST_TIMEOUT_SECONDS = 12
 BUG_PAGE_SIZE = 500
@@ -188,7 +188,7 @@ def _fetch_bugs(emails: tuple[str, ...]) -> list[dict[str, Any]]:
             ("resolution", ""),
             (
                 "include_fields",
-                "id,product,assigned_to,assigned_to_detail,status,resolution,is_open",
+                "id,product,assigned_to,assigned_to_detail,status,resolution,is_open,last_change_time",
             ),
             ("limit", BUG_PAGE_SIZE),
             ("offset", offset),
@@ -282,6 +282,40 @@ def _count_open_bugs(
     return {email: len(bug_ids) for email, bug_ids in ids_by_email.items()}
 
 
+def _latest_assigned_bug_updates(
+    bugs: list[dict[str, Any]],
+    roster_emails: tuple[str, ...],
+    login_to_email: dict[str, str],
+) -> dict[str, str]:
+    """Return latest valid Bugzilla update time per exact verified roster email."""
+    allowed = set(roster_emails)
+    latest: dict[str, datetime] = {}
+    for bug in bugs:
+        assignee_detail = bug.get("assigned_to_detail")
+        email = (
+            _email_key(assignee_detail.get("email"))
+            if isinstance(assignee_detail, dict)
+            else None
+        )
+        if email is None:
+            email = login_to_email.get(_email_key(bug.get("assigned_to")) or "")
+        if email not in allowed:
+            continue
+        raw_timestamp = bug.get("last_change_time")
+        if not isinstance(raw_timestamp, str) or not raw_timestamp.strip():
+            continue
+        try:
+            parsed = datetime.fromisoformat(raw_timestamp.strip().replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            continue
+        parsed = parsed.astimezone(timezone.utc)
+        if parsed > latest.get(email, datetime.min.replace(tzinfo=timezone.utc)):
+            latest[email] = parsed
+    return {email: _utc_iso(timestamp) for email, timestamp in latest.items()}
+
+
 def _workload_status(open_bug_count: int) -> str:
     if open_bug_count <= LOW_MAX_OPEN_BUGS:
         return "Low"
@@ -358,9 +392,13 @@ def _build_snapshot(registry_ids: tuple[str, ...]) -> dict[str, Any]:
             )
 
     counts: dict[str, int] = {}
+    latest_updates: dict[str, str] = {}
     if matched_emails:
         bugs = _fetch_bugs(tuple(sorted(matched_emails)))
         counts = _count_open_bugs(bugs, tuple(sorted(matched_emails)), login_to_email)
+        latest_updates = _latest_assigned_bug_updates(
+            bugs, tuple(sorted(matched_emails)), login_to_email
+        )
 
     updated_at = _utc_iso(_utc_now())
     for developer_id, email in email_ids.items():
@@ -373,9 +411,14 @@ def _build_snapshot(registry_ids: tuple[str, ...]) -> dict[str, Any]:
             "status": _workload_status(count),
             "explanation": None,
             "last_updated": updated_at,
-            "last_verified_activity_at": None,
-            "recent_activity_status": "unavailable",
-            "recent_activity_explanation": ACTIVITY_UNAVAILABLE_EXPLANATION,
+            "last_verified_activity_at": latest_updates.get(email),
+            "recent_activity_status": "verified" if email in latest_updates else "unavailable",
+            "activity_source": "Eclipse Bugzilla last_change_time" if email in latest_updates else None,
+            "recent_activity_explanation": (
+                "Latest update timestamp from an assigned, unresolved JDT bug; not personal activity."
+                if email in latest_updates
+                else ACTIVITY_UNAVAILABLE_EXPLANATION
+            ),
         }
 
     return {

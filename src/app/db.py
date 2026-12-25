@@ -79,12 +79,12 @@ CREATE TABLE IF NOT EXISTS workflow_settings (
 );
 CREATE TABLE IF NOT EXISTS account_developer_mappings (
   user_id INTEGER PRIMARY KEY REFERENCES auth_users(user_id) ON DELETE CASCADE,
-  developer_id TEXT NOT NULL UNIQUE REFERENCES developers(developer_id),
+  developer_id TEXT NOT NULL UNIQUE,
   created_at TEXT NOT NULL, updated_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS active_tasks (
   bug_id INTEGER PRIMARY KEY REFERENCES bugs(bug_id),
-  developer_id TEXT NOT NULL REFERENCES developers(developer_id),
+  developer_id TEXT NOT NULL,
   assigned_at TEXT NOT NULL, deadline_at TEXT NOT NULL, submitted_at TEXT NULL,
   status TEXT NOT NULL CHECK(status IN ('assigned','in_progress','submitted','reopened','resolved','reassigned')),
   resolution_summary TEXT NULL, changes_made TEXT NULL, commit_url TEXT NULL, notes TEXT NULL,
@@ -94,7 +94,8 @@ CREATE TABLE IF NOT EXISTS assignment_history (
   history_id INTEGER PRIMARY KEY AUTOINCREMENT,
   bug_id INTEGER NOT NULL REFERENCES bugs(bug_id), event TEXT NOT NULL,
   actor_user_id INTEGER NULL REFERENCES auth_users(user_id), previous_developer_id TEXT NULL,
-  new_developer_id TEXT NULL, occurred_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT ''
+  new_developer_id TEXT NULL, occurred_at TEXT NOT NULL, reason TEXT NOT NULL DEFAULT '',
+  actor_is_admin INTEGER NULL CHECK(actor_is_admin IN (0, 1))
 );
 CREATE TABLE IF NOT EXISTS task_notifications (
   notification_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -176,10 +177,83 @@ def _migrate_assignment_permissions(connection: sqlite3.Connection) -> None:
         )
 
 
+def _migrate_assignment_history_actor_role(connection: sqlite3.Connection) -> None:
+    columns = {row["name"] for row in connection.execute("PRAGMA table_info(assignment_history)")}
+    if "actor_is_admin" not in columns:
+        connection.execute(
+            "ALTER TABLE assignment_history ADD COLUMN actor_is_admin INTEGER NULL "
+            "CHECK(actor_is_admin IN (0, 1))"
+        )
+
+
+def _migrate_unified_developer_references(connection: sqlite3.Connection) -> None:
+    """Allow verified JDT roster IDs in mappings/tasks without touching their rows.
+
+    The application validates General IDs against ``developers`` and JDT IDs
+    against the immutable model roster. The old foreign keys incorrectly made
+    that second trusted directory impossible. Rebuild each affected table by
+    copying every column/value, retaining account and bug foreign keys and all
+    uniqueness constraints, then verify referential integrity before commit.
+    """
+    definitions = {
+        "account_developer_mappings": """CREATE TABLE {table} (
+          user_id INTEGER PRIMARY KEY REFERENCES auth_users(user_id) ON DELETE CASCADE,
+          developer_id TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+        )""",
+        "active_tasks": """CREATE TABLE {table} (
+          bug_id INTEGER PRIMARY KEY REFERENCES bugs(bug_id),
+          developer_id TEXT NOT NULL,
+          assigned_at TEXT NOT NULL, deadline_at TEXT NOT NULL, submitted_at TEXT NULL,
+          status TEXT NOT NULL CHECK(status IN ('assigned','in_progress','submitted','reopened','resolved','reassigned')),
+          resolution_summary TEXT NULL, changes_made TEXT NULL, commit_url TEXT NULL, notes TEXT NULL,
+          updated_at TEXT NOT NULL
+        )""",
+    }
+    rebuild = []
+    for name in definitions:
+        if any(row["table"] == "developers" for row in connection.execute(f"PRAGMA foreign_key_list({name})")):
+            rebuild.append(name)
+    if not rebuild:
+        return
+
+    if connection.in_transaction:
+        connection.commit()
+    connection.execute("PRAGMA foreign_keys=OFF")
+    try:
+        connection.execute("BEGIN IMMEDIATE")
+        for name in rebuild:
+            temporary = f"{name}__unified_directory"
+            connection.execute(f"DROP TABLE IF EXISTS {temporary}")
+            connection.execute(definitions[name].format(table=temporary))
+            columns = [row["name"] for row in connection.execute(f"PRAGMA table_info({name})")]
+            column_list = ",".join(columns)
+            connection.execute(
+                f"INSERT INTO {temporary} ({column_list}) SELECT {column_list} FROM {name}"
+            )
+            connection.execute(f"DROP TABLE {name}")
+            connection.execute(f"ALTER TABLE {temporary} RENAME TO {name}")
+        connection.execute(
+            "CREATE INDEX IF NOT EXISTS idx_tasks_developer_status "
+            "ON active_tasks(developer_id,status,deadline_at)"
+        )
+        violations = connection.execute("PRAGMA foreign_key_check").fetchall()
+        if violations:
+            raise sqlite3.IntegrityError("Unified developer directory migration found foreign-key violations.")
+        connection.commit()
+    except sqlite3.Error:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys=ON")
+
+
 def init_db(path: str | Path | None = None) -> None:
     with connect(path) as connection:
         connection.executescript(SCHEMA)
         _migrate_auth_email_tokens(connection)
         _migrate_assignment_permissions(connection)
+        _migrate_assignment_history_actor_role(connection)
+        _migrate_unified_developer_references(connection)
         now = __import__('datetime').datetime.now(__import__('datetime').timezone.utc).isoformat().replace('+00:00','Z')
         connection.execute("INSERT OR IGNORE INTO workflow_settings(setting_key,setting_value,updated_at) VALUES ('default_deadline_days','7',?)", (now,))

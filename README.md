@@ -95,6 +95,71 @@ bugs may not be exposed. A live response that cannot be parsed or verified
 produces an unverified snapshot with unavailable counts. Workload is entirely
 separate from the Phase 4 LinearSVC and JDT ranking/scoring path.
 
+### Owner administrator setup
+
+Administrator status belongs to an existing verified account and is stored
+separately from its developer identity. Sign in with the owner's existing
+account email and password; the authenticated identity is shown by
+`GET /api/auth/me` (or the account menu). The configured
+`auth.login_account_email` value is a login setting and does not itself grant
+administrator access.
+
+For the first administrator, run this one-time bootstrap from the project root
+with the same database configuration used by the running application:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.bootstrap_admin
+```
+
+The command first prints the resolved database path, a read-only status for
+owner user ID 3, and the existing administrators' user IDs, email addresses,
+verification statuses, and administrator statuses. Run it in the same process
+environment and working directory as the app. It prints no credentials or
+unrelated user details.
+
+For a lookup that must never enter a promotion or transfer prompt, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.bootstrap_admin --list-admins
+```
+
+For local owner recovery when the existing administrator is inaccessible, run:
+
+```powershell
+.\.venv\Scripts\python.exe -m scripts.bootstrap_admin --recover-owner
+```
+
+The CLI requires typing the full resolved application database path, target
+account ID `3`, and the exact phrase `RECOVER OWNER ADMIN 3`. It rejects any
+other target or database path, verifies that account 3 already exists and is
+verified, promotes that account in one transaction, and reads back
+`is_admin=true` before commit. Any failure rolls back. Existing administrators
+remain active; the application's persisted per-account role design permits
+multiple administrators. The command does not request passwords or create an
+HTTP recovery endpoint. It changes no account credentials, developer mappings,
+or other application records.
+
+Enter the exact existing owner account email and its current password at the
+prompts, then type `GRANT ADMIN`. The script verifies the password against the
+stored hash, requires the account to be verified, refuses to create a missing
+database or account, and only works when the database has no administrator.
+It changes only that account's `is_admin` flag; passwords, mappings, sessions,
+reports, recommendations, and other records are untouched. If an administrator
+already exists, that administrator can grant the verified owner account access
+from Developer mappings. After bootstrap, sign out and back in to refresh the
+administrator navigation.
+
+Administrator privileges do not create a developer mapping. From Developer
+mappings, an administrator can review existing accounts and developer records
+and map an account to the correct existing developer identity. Administrator
+APIs check the persisted role on every request; ordinary authenticated users
+receive `403` for these routes. The assignments area provides bug assignments
+and assignment history.
+
+Administrator access alone does not authorize accepting as a developer.
+Every account, including an administrator, must have an explicit mapping to
+the developer identity it represents; acceptance is limited to that identity.
+
 ## Technologies
 
 - Python, scikit-learn, pandas, joblib and TF-IDF for preprocessing and model

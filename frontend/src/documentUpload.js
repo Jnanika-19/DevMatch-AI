@@ -20,6 +20,30 @@ export function bugWorkflowForProduct(product) {
   return String(product || '').trim().toLowerCase() === 'jdt' ? 'jdt' : 'general'
 }
 
+export function jdtRecommendationRequest(bug, topK = 5) {
+  const shortlistSize = Number(topK) === 10 ? 10 : 5
+  if (!bug || typeof bug !== 'object' || Array.isArray(bug)) {
+    throw new Error('JDT recommendation requires an object containing the reviewed report fields.')
+  }
+  // The JDT endpoint intentionally rejects unknown fields. Build its public
+  // request contract explicitly instead of forwarding UI/metadata state.
+  const body = {
+    product: 'JDT',
+    component: String(bug.component || '').trim(),
+    title: String(bug.title || '').trim(),
+    description: String(bug.description || '').trim(),
+    severity: String(bug.severity || 'Unknown').trim() || 'Unknown',
+    priority: String(bug.priority || 'Unknown').trim() || 'Unknown',
+  }
+  if (!body.component || body.title.length < 3) {
+    throw new Error('A JDT component and report title are required to generate recommendations.')
+  }
+  return {
+    path: `/jdt/bugs?top_k=${shortlistSize}`,
+    body,
+  }
+}
+
 export function generalDocumentReviewReady(preview, metadataSources, confirmations) {
   if (!preview) return false
   if (preview.title_metadata?.requires_confirmation && !confirmations?.title) return false

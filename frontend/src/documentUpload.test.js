@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   bugWorkflowForProduct, documentContentType, generalDocumentReviewReady,
-  jdtComponentCanSubmit, MAX_BUG_DOCUMENT_BYTES,
+  jdtComponentCanSubmit, jdtRecommendationRequest, MAX_BUG_DOCUMENT_BYTES,
 } from './documentUpload.js'
 
 test('supported upload names map to their expected content types', () => {
@@ -21,6 +21,28 @@ test('JDT product is routed to the separate JDT workflow', () => {
   assert.equal(bugWorkflowForProduct('JDT'), 'jdt')
   assert.equal(bugWorkflowForProduct(' eclipse '), 'general')
   assert.equal(bugWorkflowForProduct('unknown'), 'general')
+})
+
+test('JDT recommendations use the JDT endpoint and preserve the selected shortlist size', () => {
+  const request = jdtRecommendationRequest({
+    component: 'Core',
+    title: 'Compiler diagnostic failure',
+    description: 'A compiler diagnostic is incorrect.',
+    severity: 'major',
+    priority: 'P1',
+    fields: { component: { value: 'Core' } },
+    metadataSources: { component: 'automatic' },
+  }, 10)
+  assert.equal(request.path, '/jdt/bugs?top_k=10')
+  assert.deepEqual(request.body, {
+    product: 'JDT', component: 'Core', title: 'Compiler diagnostic failure',
+    description: 'A compiler diagnostic is incorrect.', severity: 'major', priority: 'P1',
+  })
+  assert.equal(jdtRecommendationRequest({ component: 'Core', title: 'Compiler error' }, 5).path, '/jdt/bugs?top_k=5')
+  assert.throws(() => jdtRecommendationRequest(null, 5), /requires an object/)
+  assert.throws(() => jdtRecommendationRequest({ component: '', title: '' }, 5), /component and report title/)
+  assert.equal(jdtRecommendationRequest({ component: 'Core', title: 'JDT failure' }, 5).path, '/jdt/bugs?top_k=5')
+  assert.notEqual(request.path, '/bugs?top_k=10')
 })
 
 test('uncertain general metadata and title must be reviewed before recommendations', () => {

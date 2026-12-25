@@ -78,7 +78,14 @@ def test_current_user_endpoint_returns_only_the_authenticated_account_identity(t
 
     assert login_response.status_code == 200
     assert response.status_code == 200
-    assert response.json() == {"name": "Account Display Name", "email": email}
+    assert response.json() == {
+        "user_id": 1,
+        "name": "Account Display Name",
+        "email": email,
+        "is_verified": True,
+        "is_admin": True,
+        "developer_id": None,
+    }
 
 
 def test_current_user_rejects_legacy_session_without_account_identity(monkeypatch):
